@@ -1,6 +1,6 @@
 ﻿; Lantern Installer — Inno Setup 6
 #define AppName "Lantern"
-#define AppVersion "10.4"
+#define AppVersion "10.4.1"
 #define AppPublisher "krinix1337"
 #define AppURL "https://github.com/krinix1337/lantern-zapret"
 #define AppExeName "Lantern.exe"
@@ -22,8 +22,10 @@ DisableProgramGroupPage=yes
 OutputDir={#SrcDir}\_installer
 OutputBaseFilename=Lantern-Setup
 SetupIconFile={#SrcDir}\_app\app.ico
-Compression=lzma2/ultra64
-SolidCompression=yes
+; Обычное deflate-сжатие без solid-потока: файл остаётся ~2.4 МБ, но не
+; создаёт плотный высокоэнтропийный LZMA2-оверлей, триггерящий эвристики.
+Compression=zip
+SolidCompression=no
 WizardStyle=modern
 PrivilegesRequired=admin
 CloseApplications=yes
@@ -60,10 +62,10 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; F
 ; компилятора и повтор записи при нескольких установках поверх).
 Filename: "{sys}\net.exe"; Parameters: "stop zapret"; Flags: runhidden; RunOnceId: "StopZapret"
 ; Ручной запуск winws службой не управляется. Без снятия процесса
-; {app}\zapret\bin не удаляется: winws.exe и WinDivert64.sys залочены.
-; Снимаем только процессы из папки {app}: прежний taskkill /IM winws.exe
-; убивал и winws других копий zapret, чего само приложение сознательно избегает.
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-Process winws,winws2,TgWsProxy_windows -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith('{app}\', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "KillAppProcesses"
+; {app}\zapret\bin не удаляется: winws.exe / winws2.exe и WinDivert64.sys залочены.
+; Вызываем сам {app}\Lantern.exe --stop-processes: останавливаются только
+; процессы из папки {app} без сторонних копий zapret и без запуска powershell.
+Filename: "{app}\{#AppExeName}"; Parameters: "--stop-processes"; Flags: runhidden; RunOnceId: "KillAppProcesses"
 Filename: "{sys}\sc.exe"; Parameters: "delete zapret"; Flags: runhidden; RunOnceId: "DeleteZapret"
 Filename: "{sys}\net.exe"; Parameters: "stop WinDivert"; Flags: runhidden; RunOnceId: "StopWinDivert"
 Filename: "{sys}\sc.exe"; Parameters: "delete WinDivert"; Flags: runhidden; RunOnceId: "DeleteWinDivert"

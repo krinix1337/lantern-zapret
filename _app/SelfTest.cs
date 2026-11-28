@@ -2167,6 +2167,22 @@ namespace ZapretStudio
                     Assert(File.Exists(Path.Combine(dest, "bin", "winws.exe")));
                     Assert(File.Exists(Path.Combine(dest, "general (ALT).bat")));
                     Assert(File.ReadAllText(Path.Combine(dest, "lists", "list-general-user.txt")).Contains("custom.user.test"));
+
+                    // Защита/исключения и остановка процессов без PowerShell
+                    Assert(Core.NormalizeExclusionPath(@" C:\zapret\app\ ") == @"C:\zapret\app");
+                    Assert(Core.NormalizeExclusionPath("") == "");
+                    Assert(Core.IsPathInExclusionList(new[] { @"D:\Other\", @"C:\Lantern\" }, @"C:\lantern"));
+                    Assert(!Core.IsPathInExclusionList(new[] { @"C:\Lantern2" }, @"C:\Lantern"));
+                    Assert(!Core.IsPathInExclusionList(null, @"C:\Lantern"));
+
+                    Assert(Core.PathStartsWithDir(@"C:\Program Files\Lantern\zapret\bin\winws2.exe", @"C:\Program Files\Lantern\"));
+                    Assert(Core.PathStartsWithDir(@"C:\Lantern\winws.exe", @"C:\lantern"));
+                    Assert(!Core.PathStartsWithDir(@"C:\Lantern2\zapret\bin\winws.exe", @"C:\Lantern"));
+                    Assert(Core.StopProcessesInDirectory(Path.Combine(tmp, "empty_proc_dir")) == 0);
+
+                    string fakeMissing = Path.Combine(tmp, "never_excluded_" + Guid.NewGuid().ToString("N"));
+                    Core.SetRoot(fakeMissing);
+                    Assert(!Core.IsDefenderExclusionSet(), "non-existent dir should not be marked excluded");
                 });
             }
             finally

@@ -650,6 +650,15 @@ namespace ZapretStudio
 
             btn.Click += (s, e) =>
             {
+                string target = Core.NormalizeExclusionPath(Core.Root);
+                if (string.IsNullOrEmpty(target)) return;
+                var confirm = MessageBox.Show(
+                    string.Format(Loc.T("settings.defender.confirm"), target),
+                    Loc.T("settings.sec.antivirus"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (confirm != MessageBoxResult.Yes) return;
+
                 btn.IsEnabled = false;
                 _win.ShowToast(Loc.T("settings.defender.btn") + "...", Sev.Info);
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate

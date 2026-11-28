@@ -869,6 +869,9 @@ namespace ZapretStudio
             A("settings.defender.disabled", "Отключён / сторонний антивирус", "Disabled / 3rd-party antivirus");
             A("settings.defender.ok",    "Папка приложения успешно добавлена в исключения Windows Defender!", "Application folder successfully added to Windows Defender exclusions!");
             A("settings.defender.fail",  "Не удалось добавить в исключения. Убедитесь, что приложение запущено от имени администратора.", "Failed to add to exclusions. Make sure the application is running as administrator.");
+            A("settings.defender.confirm",
+              "Добавить следующую папку в исключения Защитника Windows (Microsoft Defender)?\n\n{0}\n\nЭто нужно, чтобы антивирус не блокировал драйвер WinDivert и движок winws / winws2. Удалить исключение можно в любой момент в параметрах «Безопасность Windows».",
+              "Add the following folder to Windows Defender (Microsoft Defender) exclusions?\n\n{0}\n\nThis prevents the built-in antivirus from blocking the WinDivert driver and winws / winws2 engine. You can remove this exclusion anytime in Windows Security settings.");
 
             // Обновление приложения Lantern
             A("settings.app.installerStarted", "Установщик запущен", "Installer started");

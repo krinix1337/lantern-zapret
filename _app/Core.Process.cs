@@ -1093,24 +1093,92 @@ public static bool StartService() { string err; bool ok = Run("sc", "start " + S
             catch { return ""; }
         }
 
-        // Добавление папки приложения в исключения Windows Defender, чтобы антивирус не удалял WinDivert и zapret.exe
-        public static bool AddDefenderExclusion()
+        internal static string NormalizeExclusionPath(string path)
         {
-            if (string.IsNullOrEmpty(Root)) return false;
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            string trimmed = path.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return trimmed.Length > 0 ? trimmed : path.Trim();
+        }
+
+        internal static bool IsPathInExclusionList(IEnumerable<string> paths, string targetRoot)
+        {
+            string normTarget = NormalizeExclusionPath(targetRoot);
+            if (normTarget.Length == 0 || paths == null) return false;
+            foreach (string entry in paths)
+            {
+                string normEntry = NormalizeExclusionPath(entry);
+                if (normEntry.Length > 0 && string.Equals(normEntry, normTarget, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool PathStartsWithDir(string filePath, string dirPath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(dirPath)) return false;
             try
             {
-                string cleanRoot = Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace("'", "''");
-                var psi = new ProcessStartInfo
+                string fullFile = Path.GetFullPath(filePath);
+                string fullDir = Path.GetFullPath(dirPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (fullDir.Length == 0) return false;
+                if (string.Equals(fullFile, fullDir, StringComparison.OrdinalIgnoreCase)) return true;
+                return fullFile.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        // Остановка процессов обхода и прокси строго внутри каталога установки (для деинсталлятора без powershell)
+        public static int StopProcessesInDirectory(string dirPath)
+        {
+            if (string.IsNullOrWhiteSpace(dirPath)) return 0;
+            int stopped = 0;
+            string[] names = { "winws", "winws2", "TgWsProxy_windows" };
+            foreach (string name in names)
+            {
+                Process[] list = null;
+                try { list = Process.GetProcessesByName(name); }
+                catch { continue; }
+                foreach (var p in list)
                 {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"Add-MpPreference -ExclusionPath '" + cleanRoot + "'\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using (var p = Process.Start(psi))
+                    try
+                    {
+                        string exePath = null;
+                        try { exePath = p.MainModule.FileName; } catch { }
+                        if (!PathStartsWithDir(exePath, dirPath)) continue;
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(4000);
+                            stopped++;
+                        }
+                    }
+                    catch { }
+                    finally { try { p.Dispose(); } catch { } }
+                }
+            }
+            return stopped;
+        }
+
+        const string DefenderWmiNamespace = @"\\.\root\Microsoft\Windows\Defender";
+
+        // Добавление папки приложения в исключения Windows Defender через WMI (MSFT_MpPreference) без powershell
+        public static bool AddDefenderExclusion()
+        {
+            string cleanRoot = NormalizeExclusionPath(Root);
+            if (cleanRoot.Length == 0) return false;
+            try
+            {
+                var scope = new System.Management.ManagementScope(DefenderWmiNamespace);
+                scope.Connect();
+                using (var cls = new System.Management.ManagementClass(scope, new System.Management.ManagementPath("MSFT_MpPreference"), null))
+                using (var inParams = cls.GetMethodParameters("Add"))
                 {
-                    if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } return false; }
-                    return p.ExitCode == 0;
+                    inParams["ExclusionPath"] = new string[] { cleanRoot };
+                    using (var outParams = cls.InvokeMethod("Add", inParams, null))
+                    {
+                        if (outParams == null || outParams["ReturnValue"] == null) return false;
+                        return Convert.ToUInt32(outParams["ReturnValue"]) == 0u;
+                    }
                 }
             }
             catch { return false; }
@@ -1121,19 +1189,22 @@ public static bool StartService() { string err; bool ok = Run("sc", "start " + S
             if (string.IsNullOrEmpty(Root)) return false;
             try
             {
-                string cleanRoot = Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace("'", "''");
-                var psi = new ProcessStartInfo
+                var scope = new System.Management.ManagementScope(DefenderWmiNamespace);
+                scope.Connect();
+                var query = new System.Management.ObjectQuery("SELECT ExclusionPath FROM MSFT_MpPreference");
+                using (var searcher = new System.Management.ManagementObjectSearcher(scope, query))
+                using (var results = searcher.Get())
                 {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"$p = @((Get-MpPreference).ExclusionPath) | ForEach-Object { $_.TrimEnd('\\') }; if ($p -contains '" + cleanRoot + "') { exit 0 } else { exit 1 }\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using (var p = Process.Start(psi))
-                {
-                    if (!p.WaitForExit(5000)) { try { p.Kill(); } catch { } return false; }
-                    return p.ExitCode == 0;
+                    foreach (System.Management.ManagementObject obj in results)
+                    {
+                        using (obj)
+                        {
+                            var paths = obj["ExclusionPath"] as string[];
+                            if (IsPathInExclusionList(paths, Root)) return true;
+                        }
+                    }
                 }
+                return false;
             }
             catch { return false; }
         }

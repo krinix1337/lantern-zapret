@@ -106,14 +106,26 @@ namespace ZapretStudio
         [STAThread]
         static void Main()
         {
+#if SELFTEST
             OptimizeRendering();
             ConfigureTls();
             try { System.Threading.ThreadPool.SetMinThreads(32, 32); } catch { }
-#if SELFTEST
             SelfTest.Run();
             return;
 #pragma warning disable 0162
 #endif
+            // Служебный вызов деинсталлятора: остановить winws/winws2/TgWsProxy только из каталога установки.
+            foreach (var a in Environment.GetCommandLineArgs())
+            {
+                if (string.Equals(a, "--stop-processes", StringComparison.OrdinalIgnoreCase))
+                {
+                    Core.StopProcessesInDirectory(AppDomain.CurrentDomain.BaseDirectory);
+                    return;
+                }
+            }
+            OptimizeRendering();
+            ConfigureTls();
+            try { System.Threading.ThreadPool.SetMinThreads(32, 32); } catch { }
             bool createdNew = false;
             System.Threading.Mutex mutex = null;
             // Перезапущенный с UAC экземпляр приходит раньше, чем прежний отпустит
