@@ -98,23 +98,12 @@ jobs:
           Set-Content -Path "$setup.sha256" -Value "$hash  Lantern-Setup.exe" -Encoding ascii
           Write-Host "$hash  Lantern-Setup.exe"
 
-          # Портативный архив без обёртки установщика для пользователей, предпочитающих прямой запуск Lantern.exe.
-          $portable = '_installer/Lantern-Portable.zip'
-          Compress-Archive -Path 'Lantern.exe', 'LICENSE.txt' -DestinationPath $portable -Force
-          $portableHash = (Get-FileHash -Algorithm SHA256 $portable).Hash.ToLower()
-          Set-Content -Path "$portable.sha256" -Value "$portableHash  Lantern-Portable.zip" -Encoding ascii
-          Write-Host "$portableHash  Lantern-Portable.zip"
-
           $notes = @(
             "**SHA256** ``Lantern-Setup.exe``:",
             '```',
             $hash,
             '```',
-            "**SHA256** ``Lantern-Portable.zip``:",
-            '```',
-            $portableHash,
-            '```',
-            "[VirusTotal (Setup)](https://www.virustotal.com/gui/file/$hash) · Если антивирус реагирует, это поведенческий детект (драйвер WinDivert, службы и неподписанный установщик), подробнее см. [README](https://github.com/${{ github.repository }}#readme)."
+            "[VirusTotal](https://www.virustotal.com/gui/file/$hash) · Если антивирус реагирует, это поведенческий детект (драйвер WinDivert, службы и неподписанный установщик), подробнее см. [README](https://github.com/${{ github.repository }}#readme)."
           ) -join "`n"
           Set-Content -Path '_installer/release-notes.md' -Value $notes -Encoding utf8
 
@@ -143,5 +132,3 @@ jobs:
           files: |
             _installer/Lantern-Setup.exe
             _installer/Lantern-Setup.exe.sha256
-            _installer/Lantern-Portable.zip
-            _installer/Lantern-Portable.zip.sha256
