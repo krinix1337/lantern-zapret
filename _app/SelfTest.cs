@@ -88,29 +88,31 @@ namespace ZapretStudio
         static void Execute()
         {
             Loc.Load();
-            Theme.Apply(ThemeMode.Dark);
             if (!Core.LocateRoot()) { Line("WARN", "root not found; using best-effort"); }
             try { Core.LoadConfig(); } catch (Exception ex) { Line("WARN", "LoadConfig: " + ex.Message); }
-            // Шрифты из кэша обязательно: App.Main их подключает, и без этого шага
-            // раскладка мерялась бы системным шрифтом с другими метриками — то есть
-            // не тем, что видит пользователь.
-            Line("INFO", "ui fonts from cache: " + Core.ConfigureUiFontsFromCache());
-            // Какой корень использован — без этого «strat files=0» невозможно
-            // истолковать: то ли верстка пустая, то ли компонентов нет.
-            Line("INFO", "root=" + (Core.Root ?? "<null>") + " base=" + AppDomain.CurrentDomain.BaseDirectory);
 
             // 6f: словарь конфига в памяти один на процесс, а прогон переключает язык,
             // тему, reduce_motion и режимы ipset. Любой SaveConfig() после этого
             // (Loc.SetLang, Theme.ApplySystem24Flavor, сеттер IpsetEnabled) записал бы
             // тестовые значения в настоящий utils\gui-config.ini.
             SnapshotConfig();
-            try { RunChecks(); }
+            try
+            {
+                // Canonical defaults for layout audit and doc screenshots (Google Sans, default accent, normal density).
+                Core.Set("ui_font", "default");
+                Core.Set("accent", "default");
+                Core.SetBool("compact_ui", false);
+                Line("INFO", "ui fonts from cache: " + Core.ConfigureUiFontsFromCache());
+                Theme.Apply(ThemeMode.Dark);
+                Line("INFO", "root=" + (Core.Root ?? "<null>") + " base=" + AppDomain.CurrentDomain.BaseDirectory);
+                RunChecks();
+            }
             finally { RestoreConfig(); }
         }
 
         // Ключи, которые прогон трогает, и снимок самого файла: восстановление
         // побайтово, чтобы gui-config.ini пользователя остался нетронутым.
-        static readonly string[] GuardedKeys = { "ipset_enabled", "lang", "theme", "reduce_motion", "sidebar_collapsed", "last_strategy" };
+        static readonly string[] GuardedKeys = { "ipset_enabled", "lang", "theme", "reduce_motion", "sidebar_collapsed", "last_strategy", "zapret_prerelease", "zapret_installed", "latest_zapret", "ui_font", "accent", "compact_ui" };
         static Dictionary<string, string> _cfgWas;
         static string _cfgFileWas;
         static byte[] _cfgBytesWas;
@@ -1596,8 +1598,9 @@ namespace ZapretStudio
                 Assert(spaced.Split('\n').Length == 3, "пустые строки не схлопнуты в одну: [" + spaced + "]");
             });
 
-            // --- Сборка аргументов winws из .bat ---
+            // --- Сборка аргументов winws / winws2 из .bat и поддержка 2.x/каналов ---
             BuildArgsTests();
+            Zapret2AndChannelTests();
 
             // --- JSON / release notes ---
             string json = "{\"tag_name\":\"v1.2.3\",\"body\":\"line1\\n- item\"}";
@@ -1968,6 +1971,212 @@ namespace ZapretStudio
         // проверяем только числовую часть и то, что единицы различаются.
         static string NumOf(string s) { int i = s.IndexOf(' '); return i < 0 ? s : s.Substring(0, i); }
         static string UnitOf(string s) { int i = s.IndexOf(' '); return i < 0 ? "" : s.Substring(i + 1); }
+
+        static void Zapret2AndChannelTests()
+        {
+            string prevRoot = Core.Root;
+            bool prevPre = Core.ZapretPrereleaseChannel;
+            string prevInst = Core.Get("zapret_installed", null);
+            string tmp = Path.Combine(Path.GetTempPath(), "lantern_z2_test_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(tmp);
+                string root2 = Path.Combine(tmp, "root2");
+                Directory.CreateDirectory(Path.Combine(root2, "bin"));
+                Directory.CreateDirectory(Path.Combine(root2, "lua"));
+                Directory.CreateDirectory(Path.Combine(root2, "lists"));
+                Directory.CreateDirectory(Path.Combine(root2, "utils"));
+                File.WriteAllText(Path.Combine(root2, "bin", "winws2.exe"), "v2");
+                File.WriteAllText(Path.Combine(root2, "bin", "cygwin1.dll"), "cyg");
+                File.WriteAllText(Path.Combine(root2, "bin", "WinDivert64.sys"), "sys");
+                File.WriteAllText(Path.Combine(root2, "bin", "WinDivert.dll"), "dll");
+                File.WriteAllText(Path.Combine(root2, "lua", "blobs.lua"), "-- blobs");
+                File.WriteAllText(Path.Combine(root2, "lua", "zapret-lib.lua"), "-- lib");
+                File.WriteAllText(Path.Combine(root2, "lua", "zapret-antidpi.lua"), "-- antidpi");
+                File.WriteAllText(Path.Combine(root2, "service.bat"), "@echo off\r\nset \"LOCAL_VERSION=1.10.4\"\r\n");
+                File.WriteAllText(Path.Combine(root2, "general_v2.bat"),
+                    "@echo off\r\n" +
+                    "set \"BIN=%~dp0bin\\\"\r\n" +
+                    "set \"LISTS=%~dp0lists\\\"\r\n" +
+                    "set \"LUA=%~dp0lua\\\"\r\n" +
+                    "start \"zapret: general\" /min \"%BIN%winws2.exe\" --wf-tcp-out=80,443,%GameFilterTCP% --wf-udp-out=443,%GameFilterUDP% ^\r\n" +
+                    "\r\n" +
+                    "   \r\n" +
+                    "--lua-init=@\"%LUA%blobs.lua\" ^\r\n" +
+                    "--lua-init=@\"%LUA%zapret-lib.lua\" ^\r\n" +
+                    "\r\n" +
+                    "--template=i ^\r\n" +
+                    "--ipset-exclude=\"%LISTS%ipset-exclude.txt\" ^\r\n" +
+                    "--new ^\r\n" +
+                    "--ipset=\"%LISTS%ipset-all.txt\" ^\r\n" +
+                    "--lua-desync=fake:blob=quic_google\r\n" +
+                    "@echo trailing line must be ignored\r\n");
+
+                Core.SetRoot(root2);
+                Try("winws2 path & detection", delegate
+                {
+                    Assert(Core.HasZapretBinary(root2));
+                    Assert(Core.IsZapret2);
+                    Assert(string.Equals(Core.WinwsExe, Core.Winws2Exe, StringComparison.OrdinalIgnoreCase));
+                    Assert(string.Equals(Core.ResolveWinwsExe("winws2.exe"), Core.Winws2Exe, StringComparison.OrdinalIgnoreCase));
+                    Assert(string.Equals(Core.ResolveWinwsExe("winws.exe"), Core.Winws1Exe, StringComparison.OrdinalIgnoreCase));
+                });
+
+                bool wasIpset = Core.IpsetEnabled;
+                Try("strategy category & dynamic description", delegate
+                {
+                    Assert(Core.CategoryOf("general (YouTube WS).bat") == "YouTube");
+                    Assert(Core.CategoryOf("general (EXP).bat") == "EXP");
+                    Assert(Core.CategoryOf("general (ALT14).bat") == "ALT");
+                    Assert(Core.CategoryOf("general (FAKE TLS AUTO ALT4).bat") == "FAKE");
+                    string d = Core.DescriptionOf("general_v2.bat");
+                    Assert(!string.IsNullOrEmpty(d) && !d.Contains("отсутствует"), "unexpected desc=" + d);
+                    string yt = Core.DescriptionOf("general (YouTube WS).bat");
+                    Assert(yt.Contains("YouTube") && !yt.Contains("badseq"), "unexpected yt desc=" + yt);
+                });
+
+                Try("winws2 BuildArgs blank-line & LUA", delegate
+                {
+                    Core.SetBool("ipset_enabled", false);
+                    string exeName;
+                    string args = Core.BuildArgs("general_v2.bat", out exeName);
+                    Assert(string.Equals(exeName, "winws2.exe", StringComparison.OrdinalIgnoreCase), "exe=" + exeName);
+                    Assert(!args.StartsWith("\""), "leading quote left: " + args);
+                    Assert(args.Contains("--lua-init=@\"" + Core.LuaDir + "blobs.lua\""), "missing %LUA% blobs: " + args);
+                    Assert(args.Contains("--lua-init=@\"" + Core.LuaDir + "zapret-lib.lua\""), "missing %LUA% lib: " + args);
+                    Assert(args.Contains("--ipset-exclude=\"" + Core.Lists + "ipset-exclude.txt\""), "ipset-exclude stripped: " + args);
+                    Assert(!args.Contains("ipset-all.txt"), "ipset block not stripped when disabled: " + args);
+                    Assert(!args.Contains("@echo"), "trailing echo leaked into args: " + args);
+                });
+                Core.SetBool("ipset_enabled", wasIpset);
+
+                Try("integrity check zapret 2 & zapret 1", delegate
+                {
+                    Assert(Core.EngineIntegrityIssuesAt(root2).Count == 0, "expected clean v2");
+                    File.Delete(Path.Combine(root2, "bin", "winws2.exe"));
+                    var missBin = Core.EngineIntegrityIssuesAt(root2);
+                    Assert(missBin.Count > 0 && string.Join(";", missBin.ToArray()).Contains("bin/winws2.exe"), "expected missing winws2.exe");
+                    File.WriteAllText(Path.Combine(root2, "bin", "winws2.exe"), "v2");
+                    File.Delete(Path.Combine(root2, "lua", "zapret-lib.lua"));
+                    var missLua = Core.EngineIntegrityIssuesAt(root2);
+                    Assert(missLua.Count > 0 && string.Join(";", missLua.ToArray()).Contains("lua/zapret-lib.lua"), "expected missing lua/zapret-lib.lua");
+                    File.WriteAllText(Path.Combine(root2, "lua", "zapret-lib.lua"), "-- lib");
+
+                    // Stale zapret-1 SHA256SUMS.txt left in folder must not falsely mark winws2 damaged.
+                    string staleManifest = Path.Combine(root2, "SHA256SUMS.txt");
+                    File.WriteAllText(staleManifest,
+                        "0000000000000000000000000000000000000000000000000000000000000000  ./bin/WinDivert.dll\r\n" +
+                        "1111111111111111111111111111111111111111111111111111111111111111  ./bin/winws.exe\r\n");
+                    Assert(Core.EngineIntegrityIssuesAt(root2).Count == 0, "stale v1 SHA256SUMS.txt caused false error");
+                    File.Delete(staleManifest);
+
+                    string root1 = Path.Combine(tmp, "root1");
+                    Directory.CreateDirectory(Path.Combine(root1, "bin"));
+                    File.WriteAllText(Path.Combine(root1, "bin", "winws.exe"), "v1");
+                    File.WriteAllText(Path.Combine(root1, "bin", "WinDivert64.sys"), "sys");
+                    File.WriteAllText(Path.Combine(root1, "bin", "WinDivert.dll"), "dll");
+                    Assert(Core.EngineIntegrityIssuesAt(root1).Count == 0, "expected clean v1");
+                });
+
+                Try("prerelease stamp & semver compare", delegate
+                {
+                    Core.ZapretMarkInstalled("2.0.0-rc2");
+                    Assert(Core.ZapretVersion() == "2.0.0-rc2", "got=" + Core.ZapretVersion());
+                    Assert(SettingsPage.NormVer(Core.ZapretVersion()) == "2.0.0-rc2");
+                    Assert(SettingsPage.CompareVersions("2.0.0-rc2", "1.10.4") > 0);
+                    Assert(SettingsPage.CompareVersions("2.0.0", "2.0.0-rc2") > 0);
+                    Assert(SettingsPage.CompareVersions("2.0.0-rc2", "2.0.0-rc") > 0);
+                    Assert(SettingsPage.CompareVersions("1.10.4", "2.0.0-rc2") < 0);
+
+                    File.WriteAllText(Path.Combine(root2, "service.bat"), "@echo off\r\nset \"LOCAL_VERSION=1.10.5\"\r\n");
+                    Assert(Core.ZapretVersion() == "1.10.5", "fingerprint invalidation failed: " + Core.ZapretVersion());
+                });
+
+                Try("endpoints release selection", delegate
+                {
+                    string sample = "[" +
+                        "{\"tag_name\":\"2.0.0-draft\",\"draft\":true,\"prerelease\":true,\"published_at\":\"2026-11-28T19:00:00Z\",\"body\":\"d\",\"assets\":[{\"name\":\"z.zip\",\"browser_download_url\":\"https://x/d.zip\"}]}," +
+                        "{\"tag_name\":\"2.0.0-nozip\",\"draft\":false,\"prerelease\":true,\"published_at\":\"2026-11-28T18:30:00Z\",\"body\":\"nz\",\"assets\":[]}," +
+                        "{\"tag_name\":\"2.0.0-rc2\",\"draft\":false,\"prerelease\":true,\"published_at\":\"2026-11-28T18:00:00Z\",\"body\":\"rc2\",\"assets\":[{\"name\":\"zapret-discord-youtube-2.0.0-rc2.zip\",\"browser_download_url\":\"https://x/rc2.zip\"}]}," +
+                        "{\"tag_name\":\"1.10.4\",\"draft\":false,\"prerelease\":false,\"published_at\":\"2026-10-01T10:00:00Z\",\"body\":\"st\",\"assets\":[{\"name\":\"zapret-discord-youtube-1.10.4.zip\",\"browser_download_url\":\"https://x/1104.zip\"}]}" +
+                    "]";
+                    var parsed = Endpoints.Releases(sample);
+                    Assert(parsed.Count == 4 && parsed[0].Draft && parsed[2].Prerelease && !parsed[3].Prerelease);
+                    string preEl = Endpoints.SelectZapretReleaseElement(sample, true);
+                    Assert(Endpoints.ReleaseTag(preEl) == "2.0.0-rc2", "pre tag=" + Endpoints.ReleaseTag(preEl));
+                    string stEl = Endpoints.SelectZapretReleaseElement(sample, false);
+                    Assert(Endpoints.ReleaseTag(stEl) == "1.10.4", "stable tag=" + Endpoints.ReleaseTag(stEl));
+                });
+
+                Try("ExtractZapretZip v1 <-> v2 migration", delegate
+                {
+                    string src1 = Path.Combine(tmp, "pkg1");
+                    Directory.CreateDirectory(Path.Combine(src1, "bin"));
+                    Directory.CreateDirectory(Path.Combine(src1, "lists"));
+                    File.WriteAllText(Path.Combine(src1, "bin", "winws.exe"), "v1");
+                    File.WriteAllText(Path.Combine(src1, "bin", "WinDivert64.sys"), "sys1");
+                    File.WriteAllText(Path.Combine(src1, "bin", "WinDivert.dll"), "dll1");
+                    File.WriteAllText(Path.Combine(src1, "service.bat"), "set \"LOCAL_VERSION=1.10.4\"\r\n");
+                    File.WriteAllText(Path.Combine(src1, "general (ALT).bat"), "start \"\" \"%BIN%winws.exe\" --wf-tcp=443\r\n");
+                    File.WriteAllText(Path.Combine(src1, "lists", "list-general.txt"), "example.com\r\n");
+
+                    string src2 = Path.Combine(tmp, "pkg2");
+                    Directory.CreateDirectory(Path.Combine(src2, "bin"));
+                    Directory.CreateDirectory(Path.Combine(src2, "lua"));
+                    Directory.CreateDirectory(Path.Combine(src2, "lists"));
+                    File.WriteAllText(Path.Combine(src2, "bin", "winws2.exe"), "v2");
+                    File.WriteAllText(Path.Combine(src2, "bin", "cygwin1.dll"), "cyg2");
+                    File.WriteAllText(Path.Combine(src2, "bin", "WinDivert64.sys"), "sys2");
+                    File.WriteAllText(Path.Combine(src2, "bin", "WinDivert.dll"), "dll2");
+                    File.WriteAllText(Path.Combine(src2, "bin", "ACTIVE_DISCORD_UDP.bin"), "bin");
+                    File.WriteAllText(Path.Combine(src2, "lua", "blobs.lua"), "-- b");
+                    File.WriteAllText(Path.Combine(src2, "lua", "zapret-lib.lua"), "-- l");
+                    File.WriteAllText(Path.Combine(src2, "lua", "zapret-antidpi.lua"), "-- a");
+                    File.WriteAllText(Path.Combine(src2, "service.bat"), "set \"LOCAL_VERSION=1.10.4\"\r\n");
+                    File.WriteAllText(Path.Combine(src2, "general.bat"), "start \"\" \"%BIN%winws2.exe\" --wf-tcp-out=443\r\n");
+                    File.WriteAllText(Path.Combine(src2, "lists", "list-general.txt"), "example.org\r\n");
+
+                    string zip1 = Path.Combine(tmp, "v1.zip");
+                    string zip2 = Path.Combine(tmp, "v2.zip");
+                    System.IO.Compression.ZipFile.CreateFromDirectory(src1, zip1);
+                    System.IO.Compression.ZipFile.CreateFromDirectory(src2, zip2);
+
+                    string dest = Path.Combine(tmp, "install");
+                    string err;
+                    Assert(Core.ExtractZapretZip(zip1, dest, out err), "v1 extract: " + err);
+                    File.WriteAllText(Path.Combine(dest, "SHA256SUMS.txt"), "deadbeef  ./bin/WinDivert.dll\r\n");
+                    File.WriteAllText(Path.Combine(dest, "lists", "list-general-user.txt"), "custom.user.test\r\n");
+                    Assert(File.Exists(Path.Combine(dest, "bin", "winws.exe")));
+
+                    // 1.x -> 2.x
+                    Assert(Core.ExtractZapretZip(zip2, dest, out err), "v2 upgrade: " + err);
+                    Assert(!File.Exists(Path.Combine(dest, "SHA256SUMS.txt")), "stale SHA256SUMS.txt survived upgrade");
+                    Assert(!File.Exists(Path.Combine(dest, "bin", "winws.exe")), "stale winws.exe survived upgrade");
+                    Assert(!File.Exists(Path.Combine(dest, "general (ALT).bat")), "stale v1 bat survived upgrade");
+                    Assert(File.Exists(Path.Combine(dest, "bin", "winws2.exe")));
+                    Assert(File.Exists(Path.Combine(dest, "lua", "blobs.lua")));
+                    Assert(File.ReadAllText(Path.Combine(dest, "lists", "list-general-user.txt")).Contains("custom.user.test"));
+
+                    // 2.x -> 1.x rollback
+                    Assert(Core.ExtractZapretZip(zip1, dest, out err), "v1 rollback: " + err);
+                    Assert(!File.Exists(Path.Combine(dest, "bin", "winws2.exe")), "stale winws2.exe survived rollback");
+                    Assert(!File.Exists(Path.Combine(dest, "bin", "cygwin1.dll")), "stale cygwin1.dll survived rollback");
+                    Assert(!File.Exists(Path.Combine(dest, "bin", "ACTIVE_DISCORD_UDP.bin")), "stale ACTIVE_*.bin survived rollback");
+                    Assert(!Directory.Exists(Path.Combine(dest, "lua")), "stale lua dir survived rollback");
+                    Assert(!File.Exists(Path.Combine(dest, "general.bat")), "stale v2 bat survived rollback");
+                    Assert(File.Exists(Path.Combine(dest, "bin", "winws.exe")));
+                    Assert(File.Exists(Path.Combine(dest, "general (ALT).bat")));
+                    Assert(File.ReadAllText(Path.Combine(dest, "lists", "list-general-user.txt")).Contains("custom.user.test"));
+                });
+            }
+            finally
+            {
+                Core.SetRoot(prevRoot);
+                if (prevInst == null) Core.Unset("zapret_installed"); else Core.Set("zapret_installed", prevInst);
+                Core.SetBool("zapret_prerelease", prevPre);
+                Core.DeleteDirSafe(tmp);
+            }
+        }
     }
 }
 #endif

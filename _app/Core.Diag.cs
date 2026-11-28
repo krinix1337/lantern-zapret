@@ -436,9 +436,9 @@ namespace ZapretStudio
             // чужой winws из другой папки zapret держит тот же WinDivert
             try
             {
-                foreach (var p in Process.GetProcessesByName("winws"))
+                foreach (var p in AllWinwsProcesses())
                 {
-                    try { if (!IsRootWinws(p)) found.Add("winws (pid " + p.Id + ", foreign path)"); }
+                    try { if (!IsRootWinws(p)) found.Add(p.ProcessName + " (pid " + p.Id + ", foreign path)"); }
                     finally { p.Dispose(); }
                 }
             }
@@ -590,42 +590,51 @@ namespace ZapretStudio
         // ---- Обновления zapret: надёжный опрос через API + 302 + version.txt ----
         public static string CheckLatestVersion()
         {
+            if (ZapretPrereleaseChannel)
+            {
+                string listJson = HttpGetJson(Endpoints.ZapretReleasesApi);
+                string el = Endpoints.SelectZapretReleaseElement(listJson, true);
+                if (!string.IsNullOrEmpty(el))
+                {
+                    string tag = Endpoints.ReleaseTag(el);
+                    if (!string.IsNullOrEmpty(tag)) return tag;
+                }
+                if (Endpoints.IsPrereleaseTag(ZapretVersion()))
+                    return null;
+            }
             return FetchLatestTag(ZapretReleaseApi, "https://github.com/Flowseal/zapret-discord-youtube/releases/latest", VersionUrl);
         }
 
         // ---- Самообновление приложения (Lantern) ----
         public static string AppLatestVersion()
         {
+            if (ZapretPrereleaseChannel)
+            {
+                string el = Endpoints.SelectReleaseElement(
+                    HttpGetJson(Endpoints.AppReleasesApi), true, Endpoints.AppInstallerAsset);
+                if (!string.IsNullOrEmpty(el))
+                {
+                    string tag = Endpoints.ReleaseTag(el);
+                    if (!string.IsNullOrEmpty(tag)) return tag;
+                }
+                if (Endpoints.IsPrereleaseTag(AppVersion)) return null;
+            }
             return FetchLatestTag(AppReleaseApi, Core.AppReleaseUrl);
         }
 
-        // Адрес установщика из GitHub Releases + (если опубликован) его .sha256.
-        // Публикация чек-суммы в релизе позволяет убедиться, что скачанный exe —
-        // именно тот, что собрал автор, а не результат подмены по пути.
-        //
-        // sha256Url заполняется ТОЛЬКО если такой ассет реально есть в релизе.
-        // Раньше сюда подставлялась ссылка .../releases/latest/download/
-        // Lantern-Setup.exe.sha256 «на всякий случай»; в релизах этого файла нет,
-        // она отдавала 404, и обновление всегда падало с «не удалось прочитать
-        // .sha256» — уже после скачивания 5,5 МБ.
         public static void AppUpdateAssets(out string installerUrl, out string sha256Url)
         {
             installerUrl = null; sha256Url = null;
-            string json = FetchReleaseJson(AppReleaseApi);
+            string json = ZapretPrereleaseChannel
+                ? Endpoints.SelectReleaseElement(HttpGetJson(Endpoints.AppReleasesApi), true, Endpoints.AppInstallerAsset)
+                : FetchReleaseJson(AppReleaseApi);
             if (!string.IsNullOrEmpty(json))
             {
                 installerUrl = Endpoints.ReleaseAssetUrl(json, Endpoints.AppInstallerAsset);
                 sha256Url = Endpoints.ReleaseAssetUrl(json, Endpoints.AppInstallerSha256Asset);
             }
 
-            // API мог быть недоступен (лимит запросов, блокировка api.github.com) —
-            // тогда берём прямую ссылку «последний релиз». release.yml теперь
-            // публикует Lantern-Setup.exe.sha256 рядом с установщиком, поэтому и
-            // хеш берём по такой же прямой ссылке. Раньше хеш в этой ветке
-            // оставался неизвестным, и без API самообновление не работало вовсе.
-            // Если у релиза файла нет (старые релизы), SelfUpdate получит 404 и
-            // так же откажется ставить непроверенный установщик.
-            if (string.IsNullOrEmpty(installerUrl))
+            if (string.IsNullOrEmpty(installerUrl) && !ZapretPrereleaseChannel)
             {
                 installerUrl = Endpoints.AppInstallerLatestUrl;
                 if (string.IsNullOrEmpty(sha256Url))
@@ -937,7 +946,10 @@ namespace ZapretStudio
         {
             try
             {
-                string json = FetchReleaseJson(AppReleaseApi);
+                string json = ZapretPrereleaseChannel
+                    ? Endpoints.SelectReleaseElement(HttpGetJson(Endpoints.AppReleasesApi), true, Endpoints.AppInstallerAsset)
+                    : null;
+                if (string.IsNullOrEmpty(json)) json = FetchReleaseJson(AppReleaseApi);
                 if (!string.IsNullOrEmpty(json)) return Endpoints.ReleaseNotes(json);
             }
             catch { }
@@ -986,13 +998,18 @@ namespace ZapretStudio
                 return issues;
             }
 
+            bool expectV2 = ExpectsZapret2At(root);
             string manifest = Path.Combine(root, "SHA256SUMS.txt");
             var checkedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (File.Exists(manifest))
             {
                 try
                 {
-                    foreach (string raw in File.ReadAllLines(manifest))
+                    string[] rawLines = File.ReadAllLines(manifest);
+                    // Ignore leftover zapret-1 SHA256SUMS.txt after upgrading to winws2 (upstream no longer ships it).
+                    bool staleV1Manifest = expectV2 && !ManifestMentionsWinws2(rawLines);
+                    if (!staleV1Manifest)
+                    foreach (string raw in rawLines)
                     {
                         string line = raw.Trim();
                         if (line.Length == 0 || line.StartsWith("#")) continue;
@@ -1032,8 +1049,23 @@ namespace ZapretStudio
             // проверяется по digest GitHub при скачивании. Отсутствие манифеста —
             // не повреждение; ниже всё равно проверяются обязательные файлы bin/.
             // Сам манифест, если он когда-нибудь появится в поставке, сверяется выше.
-
-            string[] required = { Path.Combine("bin", "winws.exe"), Path.Combine("bin", "WinDivert64.sys"), Path.Combine("bin", "WinDivert.dll") };
+            string[] required = expectV2
+                ? new[]
+                {
+                    Path.Combine("bin", "winws2.exe"),
+                    Path.Combine("bin", "cygwin1.dll"),
+                    Path.Combine("bin", "WinDivert64.sys"),
+                    Path.Combine("bin", "WinDivert.dll"),
+                    Path.Combine("lua", "blobs.lua"),
+                    Path.Combine("lua", "zapret-lib.lua"),
+                    Path.Combine("lua", "zapret-antidpi.lua")
+                }
+                : new[]
+                {
+                    Path.Combine("bin", "winws.exe"),
+                    Path.Combine("bin", "WinDivert64.sys"),
+                    Path.Combine("bin", "WinDivert.dll")
+                };
             foreach (string rel in required)
             {
                 if (checkedPaths.Contains(rel)) continue;
@@ -1041,6 +1073,30 @@ namespace ZapretStudio
                 issues.Add(string.Format(Loc.T("updates.integrity.missingFile"), rel.Replace(Path.DirectorySeparatorChar, '/')));
             }
             return issues;
+        }
+
+        static bool ManifestMentionsWinws2(string[] lines)
+        {
+            if (lines == null) return false;
+            foreach (string l in lines)
+                if (l != null && l.IndexOf("winws2.exe", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        static bool ExpectsZapret2At(string root)
+        {
+            if (File.Exists(Path.Combine(root, "bin", "winws2.exe"))) return true;
+            if (File.Exists(Path.Combine(root, "lua", "zapret-lib.lua"))) return true;
+            try
+            {
+                foreach (string bat in Directory.GetFiles(root, "general*.bat"))
+                {
+                    string txt = File.ReadAllText(bat);
+                    if (txt.IndexOf("winws2.exe", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         // ---- Маскирование для диагностики (имя пользователя, пути, локальные IP) ----

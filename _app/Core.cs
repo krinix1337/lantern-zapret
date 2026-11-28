@@ -44,8 +44,12 @@ static string SafeRoot { get { return string.IsNullOrEmpty(Root) ? AppDomain.Cur
 
 public static string Bin        { get { if (_bin == null) _bin = Path.Combine(SafeRoot, "bin") + sep; return _bin; } }
         public static string Lists      { get { if (_lists == null) _lists = Path.Combine(SafeRoot, "lists") + sep; return _lists; } }
+        public static string LuaDir     { get { if (_luaDir == null) _luaDir = Path.Combine(SafeRoot, "lua") + sep; return _luaDir; } }
         public static string UtilsDir   { get { if (_utilsDir == null) _utilsDir = Path.Combine(SafeRoot, "utils"); return _utilsDir; } }
-        public static string WinwsExe   { get { if (_winwsExe == null) _winwsExe = Path.Combine(SafeRoot, "bin", "winws.exe"); return _winwsExe; } }
+        public static string Winws1Exe  { get { if (_winws1Exe == null) _winws1Exe = Path.Combine(SafeRoot, "bin", "winws.exe"); return _winws1Exe; } }
+        public static string Winws2Exe  { get { if (_winws2Exe == null) _winws2Exe = Path.Combine(SafeRoot, "bin", "winws2.exe"); return _winws2Exe; } }
+        public static bool IsZapret2    { get { return File.Exists(Winws2Exe); } }
+        public static string WinwsExe   { get { return File.Exists(Winws2Exe) ? Winws2Exe : Winws1Exe; } }
         public static string WinDivertSys { get { if (_wdSys == null) _wdSys = Path.Combine(SafeRoot, "bin", "WinDivert64.sys"); return _wdSys; } }
         public static string GameFlag   { get { if (_gameFlag == null) _gameFlag = Path.Combine(SafeRoot, "utils", "game_filter.enabled"); return _gameFlag; } }
         public static string ConfigFile
@@ -68,16 +72,79 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
         public const string ServiceName = "zapret";
 
         static string sep { get { return Path.DirectorySeparatorChar.ToString(); } }
-        static string _bin, _lists, _utilsDir, _winwsExe, _wdSys, _gameFlag, _configFile, _targetsFile, _ipsetFile, _localVerFile;
+        static string _bin, _lists, _luaDir, _utilsDir, _winws1Exe, _winws2Exe, _wdSys, _gameFlag, _configFile, _targetsFile, _ipsetFile, _localVerFile;
 
-        // Локальная версия сборки zapret (из service.bat)
+        public static bool HasZapretBinary(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return false;
+            return File.Exists(Path.Combine(dir, "bin", "winws2.exe")) || File.Exists(Path.Combine(dir, "bin", "winws.exe"));
+        }
+
+        public static string ResolveWinwsExe(string exeName)
+        {
+            if (string.Equals(exeName, "winws2.exe", StringComparison.OrdinalIgnoreCase)) return Winws2Exe;
+            if (string.Equals(exeName, "winws.exe", StringComparison.OrdinalIgnoreCase)) return Winws1Exe;
+            return WinwsExe;
+        }
+
+        public static bool ZapretPrereleaseChannel
+        {
+            get { return GetBool("zapret_prerelease", false); }
+            set { SetBool("zapret_prerelease", value); SaveConfig(); }
+        }
+
+        public static string ZapretFingerprint()
+        {
+            try
+            {
+                string exe = File.Exists(Winws2Exe) ? Winws2Exe : Winws1Exe;
+                if (!File.Exists(exe)) return null;
+                var ei = new FileInfo(exe);
+                string verHash = File.Exists(LocalVersionFile) ? (Sha256OfFile(LocalVersionFile) ?? "0") : "0";
+                return Path.GetFileName(exe).ToLowerInvariant() + ":" + ei.Length + ":" + ei.LastWriteTimeUtc.Ticks + ":" + verHash;
+            }
+            catch { return null; }
+        }
+
+        public static void ZapretMarkInstalled(string version)
+        {
+            try
+            {
+                string fp = ZapretFingerprint();
+                if (string.IsNullOrEmpty(version) || string.IsNullOrEmpty(fp)) Unset("zapret_installed");
+                else Set("zapret_installed", version.Trim() + "|" + fp);
+                SaveConfig();
+            }
+            catch { }
+        }
+
+        public static string ZapretStampVersion()
+        {
+            try
+            {
+                string raw = Get("zapret_installed", null);
+                if (string.IsNullOrEmpty(raw)) return null;
+                int sepIdx = raw.IndexOf('|');
+                if (sepIdx <= 0) return null;
+                string tag = raw.Substring(0, sepIdx).Trim();
+                string fp = raw.Substring(sepIdx + 1).Trim();
+                string cur = ZapretFingerprint();
+                if (string.IsNullOrEmpty(tag) || string.IsNullOrEmpty(cur) || fp != cur) return null;
+                return tag;
+            }
+            catch { return null; }
+        }
+
+        // Локальная версия сборки zapret (установленный штамп или service.bat)
         public static string ZapretVersion()
         {
+            string stamped = ZapretStampVersion();
+            if (!string.IsNullOrEmpty(stamped)) return stamped;
             try
             {
                 foreach (var l in File.ReadAllLines(LocalVersionFile))
                 {
-                    var m = Regex.Match(l, "LOCAL_VERSION=([0-9A-Za-z.]+)");
+                    var m = Regex.Match(l, "LOCAL_VERSION=([0-9A-Za-z.\\-]+)");
                     if (m.Success) return m.Groups[1].Value;
                 }
             }
@@ -99,13 +166,13 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
                 string driveRoot = Path.GetPathRoot(dir) ?? "";
                 if (trimmed.Length == 0 || string.Equals(trimmed, driveRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                     break;
-                if (File.Exists(Path.Combine(dir, "bin", "winws.exe"))) { SetRoot(dir); return true; }
+                if (HasZapretBinary(dir)) { SetRoot(dir); return true; }
                 // Приложение скачивает компоненты в подпапку «zapret» рядом с exe,
                 // поэтому поиск только вверх её не видел: после потери gui-config.ini
                 // (например, при переустановке) уже загруженные bin/lists считались
                 // отсутствующими и открывалось окно повторной загрузки.
                 string nested = Path.Combine(dir, "zapret");
-                if (File.Exists(Path.Combine(nested, "bin", "winws.exe"))) { SetRoot(nested); return true; }
+                if (HasZapretBinary(nested)) { SetRoot(nested); return true; }
                 var parent = Directory.GetParent(dir.TrimEnd(Path.DirectorySeparatorChar));
                 if (parent == null) break;
                 dir = parent.FullName;
@@ -124,7 +191,7 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
                         if (eq <= 0) continue;
                         if (!s.Substring(0, eq).Trim().Equals("root", StringComparison.OrdinalIgnoreCase)) continue;
                         var p = s.Substring(eq + 1).Trim();
-                        if (p.Length > 0 && File.Exists(Path.Combine(p, "bin", "winws.exe"))) { SetRoot(p); return true; }
+                        if (p.Length > 0 && HasZapretBinary(p)) { SetRoot(p); return true; }
                     }
             }
             catch { }
@@ -146,7 +213,7 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
 
         static void InvalidatePaths()
         {
-            _bin = _lists = _utilsDir = _winwsExe = _wdSys = _gameFlag = _configFile = _targetsFile = _ipsetFile = _localVerFile = null;
+            _bin = _lists = _luaDir = _utilsDir = _winws1Exe = _winws2Exe = _wdSys = _gameFlag = _configFile = _targetsFile = _ipsetFile = _localVerFile = null;
         }
 
         public static string FmtTime(TimeSpan t)

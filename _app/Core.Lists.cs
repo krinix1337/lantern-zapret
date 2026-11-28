@@ -149,11 +149,11 @@ namespace ZapretStudio
         }
 
         // Получить changelog (release notes) последней версии zapret.
-        public static string FetchChangelog()
+        internal static string HttpGetJson(string url)
         {
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create(Endpoints.ZapretReleaseApi);
+                var req = (HttpWebRequest)WebRequest.Create(url);
                 req.UserAgent = "ZapretStudio";
                 req.Accept = "application/vnd.github.v3+json";
                 req.Timeout = 15000;
@@ -162,10 +162,18 @@ namespace ZapretStudio
                 using (var rs = resp.GetResponseStream())
                 using (var sr = new StreamReader(rs))
                 {
-                    return Endpoints.ReleaseNotes(sr.ReadToEnd());
+                    return sr.ReadToEnd();
                 }
             }
             catch { return null; }
+        }
+
+        public static string FetchChangelog()
+        {
+            string json = FetchTargetZapretReleaseJson();
+            if (string.IsNullOrEmpty(json) && ZapretPrereleaseChannel)
+                json = FetchReleaseJson(Endpoints.ZapretReleaseApi);
+            return string.IsNullOrEmpty(json) ? null : Endpoints.ReleaseNotes(json);
         }
 
         // Нормализация домена или IP-адреса для списков zapret:

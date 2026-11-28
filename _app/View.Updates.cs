@@ -22,6 +22,8 @@ namespace ZapretStudio
         Border _zapUpToDatePill;
         Border _zapLocalNewerPill;
         UpdateProgressBar _zapProgress;
+        ComboBox _zapChannelBox;
+        bool _suppressChannelEvent;
         string _zapLatest;
 
         // TG Proxy
@@ -69,6 +71,12 @@ namespace ZapretStudio
             {
                 string zLoc = SettingsPage.NormVer(Core.ZapretVersion());
                 if (_zapLocalVer != null) _zapLocalVer.Text = Loc.T("updates.installedTag") + zLoc;
+                if (_zapChannelBox != null)
+                {
+                    _suppressChannelEvent = true;
+                    _zapChannelBox.SelectedIndex = Core.ZapretPrereleaseChannel ? 1 : 0;
+                    _suppressChannelEvent = false;
+                }
                 bool tgInst = Core.TgProxyInstalled();
                 string tgLoc = tgInst ? SettingsPage.NormVer(Core.TgProxyLocalVersion()) : null;
                 if (_tgLocalVer != null) _tgLocalVer.Text = Loc.T("updates.installedTag") + (tgInst && !string.IsNullOrEmpty(tgLoc) ? tgLoc : "—");
@@ -171,6 +179,8 @@ namespace ZapretStudio
 
         void BuildCards()
         {
+            Body.Children.Add(BuildChannelCard());
+            Body.Children.Add(new Border { Height = 12 });
             Body.Children.Add(BuildZapretCard());
             Body.Children.Add(new Border { Height = 12 });
             Body.Children.Add(BuildTgProxyCard());
@@ -579,8 +589,17 @@ namespace ZapretStudio
         {
             var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
 
-            var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(UI.T(r.Tag, Theme.FsBody, Theme.BrAccent, FontWeights.SemiBold));
+            var head = new WrapPanel { Orientation = Orientation.Horizontal };
+            var tagTb = UI.T(r.Tag, Theme.FsBody, Theme.BrAccent, FontWeights.SemiBold);
+            tagTb.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(tagTb);
+            if (r.Prerelease || Endpoints.IsPrereleaseTag(r.Tag))
+            {
+                var preBadge = Pill.Make(Sev.Warn, Loc.T("updates.prerelease.badge"));
+                preBadge.Margin = new Thickness(8, 0, 0, 0);
+                preBadge.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(preBadge);
+            }
             string date = Endpoints.ReleaseDate(r.Date);
             if (!string.IsNullOrEmpty(date))
             {
@@ -613,6 +632,57 @@ namespace ZapretStudio
             return b;
         }
 
+        Border BuildChannelCard()
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+            left.Children.Add(UI.T(Loc.T("updates.channel.title"), Theme.FsBody, Theme.BrText, FontWeights.SemiBold));
+            left.Children.Add(new TextBlock
+            {
+                Text = Loc.T("updates.channel.rcHint"),
+                Foreground = Theme.BrMuted,
+                FontSize = Theme.FsSmall,
+                FontFamily = Theme.UiFont,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            _zapChannelBox = Combo(220);
+            _zapChannelBox.VerticalAlignment = VerticalAlignment.Center;
+            _zapChannelBox.Items.Add(new ComboBoxItem { Content = Loc.T("updates.channel.stable") });
+            _zapChannelBox.Items.Add(new ComboBoxItem { Content = Loc.T("updates.channel.pre") });
+            _suppressChannelEvent = true;
+            _zapChannelBox.SelectedIndex = Core.ZapretPrereleaseChannel ? 1 : 0;
+            _suppressChannelEvent = false;
+            _zapChannelBox.SelectionChanged += (s, e) =>
+            {
+                if (_suppressChannelEvent) return;
+                bool wantPre = _zapChannelBox.SelectedIndex == 1;
+                if (Core.ZapretPrereleaseChannel == wantPre) return;
+                Core.ZapretPrereleaseChannel = wantPre;
+                Core.Info(Loc.T("updates.channel.title") + ": " +
+                    Loc.T(wantPre ? "updates.channel.pre" : "updates.channel.stable"));
+                _win.ClearUpdateCaches();
+                _zapLatest = null;
+                _tgLatest = null;
+                _appLatest = null;
+                if (_zapLatestVer != null) _zapLatestVer.Text = Loc.T("updates.latestTag") + "—";
+                if (_tgLatestVer != null) _tgLatestVer.Text = Loc.T("updates.latestTag") + "—";
+                if (_appLatestVer != null) _appLatestVer.Text = Loc.T("updates.latestTag") + "—";
+                SetCheckingUpdates();
+                _win.CheckUpdates();
+            };
+            Grid.SetColumn(_zapChannelBox, 1);
+            grid.Children.Add(_zapChannelBox);
+
+            return UI.Card(grid, new Thickness(18, 12, 18, 12));
+        }
+
         Border BuildZapretCard()
         {
             _zapLocalVer = new TextBlock { FontSize = Theme.FsSmall, FontFamily = Theme.UiFont, Foreground = Theme.BrText, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
@@ -630,7 +700,14 @@ namespace ZapretStudio
             var zapBd = Ctl.Surface(_zapUpdateBtn);
             var zapBox = Ctl.ContentHost(_zapUpdateBtn);
             if (zapBd != null) { zapBd.Height = 32; zapBd.CornerRadius = Theme.R8; if (zapBox != null) zapBox.Padding = new Thickness(14, 0, 14, 0); }
-            _zapUpdateBtn.Click += (s, e) => _win.UpdateZapret(_zapLatest, _zapIntegrity.Count > 0);
+            _zapUpdateBtn.Click += (s, e) =>
+            {
+                bool repair = _zapIntegrity.Count > 0;
+                string local = SettingsPage.NormVer(Core.ZapretVersion());
+                bool rollback = !repair && CanRollbackZapretToStable(_zapUpdateBtn, _zapLatest, local);
+                if (rollback && !ConfirmRollbackToStable(local, _zapLatest)) return;
+                _win.UpdateZapret(_zapLatest, repair || rollback);
+            };
             _zapUpToDatePill = MakeUpToDateIndicator();
             _zapLocalNewerPill = MakeLocalNewerIndicator();
 
@@ -651,6 +728,16 @@ namespace ZapretStudio
                 Core.Root);
         }
 
+        static bool ConfirmRollbackToStable(string local, string latest)
+        {
+            var res = MessageBox.Show(
+                string.Format(Loc.T("updates.zap.switchStableConfirm"), local, latest),
+                Loc.T("updates.zap.switchStable"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            return res == MessageBoxResult.Yes;
+        }
+
         Border BuildTgProxyCard()
         {
             _tgLocalVer = new TextBlock { FontSize = Theme.FsSmall, FontFamily = Theme.UiFont, Foreground = Theme.BrText, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
@@ -668,7 +755,13 @@ namespace ZapretStudio
             var tgBd = Ctl.Surface(_tgUpdateBtn);
             var tgBox = Ctl.ContentHost(_tgUpdateBtn);
             if (tgBd != null) { tgBd.Height = 32; tgBd.CornerRadius = Theme.R8; if (tgBox != null) tgBox.Padding = new Thickness(14, 0, 14, 0); }
-            _tgUpdateBtn.Click += (s, e) => UpdateTgProxy();
+            _tgUpdateBtn.Click += (s, e) =>
+            {
+                string local = Core.TgProxyInstalled() ? SettingsPage.NormVer(Core.TgProxyLocalVersion()) : null;
+                if (_tgIntegrity.Count == 0 && CanRollbackZapretToStable(_tgUpdateBtn, _tgLatest, local)
+                    && !ConfirmRollbackToStable(local, _tgLatest)) return;
+                UpdateTgProxy();
+            };
             _tgUpToDatePill = MakeUpToDateIndicator();
             _tgLocalNewerPill = MakeLocalNewerIndicator();
 
@@ -705,7 +798,13 @@ namespace ZapretStudio
             var appBd = Ctl.Surface(_appUpdateBtn);
             var appBox = Ctl.ContentHost(_appUpdateBtn);
             if (appBd != null) { appBd.Height = 32; appBd.CornerRadius = Theme.R8; if (appBox != null) appBox.Padding = new Thickness(14, 0, 14, 0); }
-            _appUpdateBtn.Click += (s, e) => DoAppUpdate();
+            _appUpdateBtn.Click += (s, e) =>
+            {
+                string local = SettingsPage.NormVer(Core.AppVersion);
+                if (CanRollbackZapretToStable(_appUpdateBtn, _appLatest, local)
+                    && !ConfirmRollbackToStable(local, _appLatest)) return;
+                DoAppUpdate();
+            };
             _appUpToDatePill = MakeUpToDateIndicator();
             _appLocalNewerPill = MakeLocalNewerIndicator();
 
@@ -875,7 +974,8 @@ namespace ZapretStudio
                 updateButton.Visibility = Visibility.Visible;
                 return;
             }
-            if (SettingsPage.CompareVersions(latest, local) > 0)
+            bool canRollback = CanRollbackZapretToStable(updateButton, latest, local);
+            if (!canRollback && SettingsPage.CompareVersions(latest, local) > 0)
             {
                 if (statusPillWrap != null)
                     statusPillWrap.Content = Pill.Make(Sev.Warn, Loc.T("updates.available") + ": " + latest);
@@ -883,10 +983,20 @@ namespace ZapretStudio
                 updateButton.Visibility = Visibility.Visible;
                 return;
             }
+            if (canRollback)
+            {
+                if (statusPillWrap != null)
+                    statusPillWrap.Content = Pill.Make(Sev.Warn, Loc.T("updates.prerelease.badge") + " -> " + latest);
+                Ctl.SetButton(updateButton, Loc.T("updates.zap.switchStable"), Icons.Download, 0);
+                updateButton.Visibility = Visibility.Visible;
+                return;
+            }
             if (SettingsPage.CompareVersions(latest, local) == 0)
             {
                 if (statusPillWrap != null)
-                    statusPillWrap.Content = null;
+                    statusPillWrap.Content = Endpoints.IsPrereleaseTag(local)
+                        ? Pill.Make(Sev.Neutral, Loc.T("updates.prerelease.badge"))
+                        : null;
                 if (upInd != null) upInd.Visibility = Visibility.Visible;
                 return;
             }
@@ -896,6 +1006,15 @@ namespace ZapretStudio
             // Локальная сборка новее опубликованного релиза: статус виден в том же
             // слоте справа, где у равных версий горит «Актуально».
             if (lnInd != null) lnInd.Visibility = Visibility.Visible;
+        }
+
+        bool CanRollbackZapretToStable(Button updateButton, string latest, string local)
+        {
+            if (Core.ZapretPrereleaseChannel) return false;
+            if (string.IsNullOrEmpty(latest) || string.IsNullOrEmpty(local)) return false;
+            bool localIsPre = Endpoints.IsPrereleaseTag(local)
+                || (updateButton == _zapUpdateBtn && SettingsPage.CompareVersions(latest, "2.0.0") < 0 && Core.IsZapret2);
+            return localIsPre && !Endpoints.IsPrereleaseTag(latest) && SettingsPage.CompareVersions(latest, local) <= 0;
         }
 
         void RunIntegrityCheck(bool notify)
@@ -1258,6 +1377,28 @@ namespace ZapretStudio
             SetAutomaticUpdateResults(null, "1.2", null, "1.2", null, "1.2");
             if (_zapUpdateBtn.Visibility != Visibility.Collapsed)
                 throw new Exception("failed check shows update button");
+
+            bool prevPre = Core.ZapretPrereleaseChannel;
+            try
+            {
+                Core.ZapretPrereleaseChannel = true;
+                SetAutomaticUpdateResults("2.0.0-rc2", "1.10.4", "1.2", "1.2", "1.2", "1.2");
+                if (_zapUpdateBtn.Visibility != Visibility.Visible)
+                    throw new Exception("prerelease update should show update button");
+
+                SetAutomaticUpdateResults("2.0.0-rc2", "2.0.0-rc2", "1.2", "1.2", "1.2", "1.2");
+                if (_zapUpdateBtn.Visibility != Visibility.Collapsed)
+                    throw new Exception("matching prerelease should hide update button");
+
+                Core.ZapretPrereleaseChannel = false;
+                SetAutomaticUpdateResults("1.10.4", "2.0.0-rc2", "1.2", "1.2", "1.2", "1.2");
+                if (_zapUpdateBtn.Visibility != Visibility.Visible)
+                    throw new Exception("switching back to stable from prerelease should show rollback button");
+            }
+            finally
+            {
+                Core.ZapretPrereleaseChannel = prevPre;
+            }
 
             SetAutomaticUpdateResults("1.2", "1.2", "1.2", "1.2", "1.2", "1.2");
         }

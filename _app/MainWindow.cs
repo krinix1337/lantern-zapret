@@ -2343,10 +2343,25 @@ namespace ZapretStudio
             }
         }
 
+        bool _recheckUpdates;
+
+        internal void ClearUpdateCaches()
+        {
+            _lastZapretLatest = null;
+            _lastTgLatest = null;
+            _lastAppLatest = null;
+            Core.Unset("latest_zapret");
+            Core.Unset("latest_tg");
+            Core.Unset("latest_app");
+            Core.SaveConfig();
+            RefreshSidebarVersions();
+        }
+
         public void CheckUpdates()
         {
-            if (_checkingUpdates) return;
+            if (_checkingUpdates) { _recheckUpdates = true; return; }
             _checkingUpdates = true;
+            _recheckUpdates = false;
             SetSettingsChecking();
             Core.Info(Loc.T("mw.checkVer"));
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
@@ -2437,7 +2452,15 @@ namespace ZapretStudio
                     }
                     catch { }
                 }
-                finally { _checkingUpdates = false; }
+                finally
+                {
+                    _checkingUpdates = false;
+                    if (_recheckUpdates)
+                    {
+                        _recheckUpdates = false;
+                        try { Dispatcher.BeginInvoke((Action)delegate { CheckUpdates(); }); } catch { }
+                    }
+                }
             });
         }
 
@@ -2524,8 +2547,9 @@ namespace ZapretStudio
                     // Имя архива и его SHA-256 берём из GitHub API одним
                     // запросом. Без контрольной суммы обновление не ставим:
                     // bin\winws.exe из архива затем работает службой SYSTEM.
-                    string url, zipSha;
-                    if (!Core.ZapretZipAssets(out url, out zipSha))
+                    string url, zipSha, assetTag;
+                    bool assetPre;
+                    if (!Core.ZapretZipAssets(out url, out zipSha, out assetTag, out assetPre))
                     {
                         Dispatcher.Invoke((Action)delegate
                         {
@@ -2627,6 +2651,8 @@ namespace ZapretStudio
                     {
                         if (ex)
                         {
+                            string installedTag = !string.IsNullOrEmpty(assetTag) ? assetTag : ver;
+                            Core.ZapretMarkInstalled(installedTag);
                             string newVer = Core.ZapretVersion();
                             // Раньше и «последней», и «локальной» версией здесь
                             // записывался результат чтения service.bat. Если архив

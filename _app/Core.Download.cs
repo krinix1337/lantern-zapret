@@ -28,9 +28,18 @@ namespace ZapretStudio
         // SHA256SUMS.txt внутри него искать бесполезно: апстрим его не публикует.
         public static bool ZapretZipAssets(out string url, out string sha256)
         {
-            url = null; sha256 = null;
-            string json = FetchReleaseJson(ZapretReleaseApi);
+            string tag;
+            bool isPre;
+            return ZapretZipAssets(out url, out sha256, out tag, out isPre);
+        }
+
+        public static bool ZapretZipAssets(out string url, out string sha256, out string tag, out bool isPrerelease)
+        {
+            url = null; sha256 = null; tag = null; isPrerelease = false;
+            string json = FetchTargetZapretReleaseJson();
             if (string.IsNullOrEmpty(json)) return false;
+            tag = Endpoints.ReleaseTag(json);
+            isPrerelease = Endpoints.TopLevelBool(json, "prerelease") || Endpoints.IsPrereleaseTag(tag);
             foreach (var a in Endpoints.ReleaseAssets(json))
             {
                 if (!a.Key.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
@@ -39,6 +48,91 @@ namespace ZapretStudio
                 return true;
             }
             return false;
+        }
+
+        internal static string FetchTargetZapretReleaseJson()
+        {
+            if (!ZapretPrereleaseChannel)
+                return FetchReleaseJson(ZapretReleaseApi);
+            string listJson = HttpGetJson(Endpoints.ZapretReleasesApi);
+            return Endpoints.SelectZapretReleaseElement(listJson, true);
+        }
+
+        static bool IsFileLocked(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            try
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    return false;
+            }
+            catch { return true; }
+        }
+
+        static List<string> CollectObsoleteEngineFiles(string src, string destDir)
+        {
+            var list = new List<string>();
+            // Flowseal no longer ships SHA256SUMS.txt; remove leftover manifest from older installs.
+            string oldManifest = Path.Combine(destDir, "SHA256SUMS.txt");
+            if (!File.Exists(Path.Combine(src, "SHA256SUMS.txt")) && File.Exists(oldManifest))
+                list.Add(oldManifest);
+            bool targetV2 = File.Exists(Path.Combine(src, "bin", "winws2.exe"));
+            if (targetV2)
+            {
+                string oldV1 = Path.Combine(destDir, "bin", "winws.exe");
+                if (File.Exists(oldV1)) list.Add(oldV1);
+                return list;
+            }
+            bool targetV1 = File.Exists(Path.Combine(src, "bin", "winws.exe"));
+            if (targetV1)
+            {
+                string[] v2Bins = { "winws2.exe", "cygwin1.dll" };
+                foreach (string name in v2Bins)
+                {
+                    string p = Path.Combine(destDir, "bin", name);
+                    if (File.Exists(p)) list.Add(p);
+                }
+                string destBin = Path.Combine(destDir, "bin");
+                if (Directory.Exists(destBin))
+                {
+                    try
+                    {
+                        foreach (string f in Directory.GetFiles(destBin, "ACTIVE_*.bin"))
+                            list.Add(f);
+                    }
+                    catch { }
+                }
+                string destLua = Path.Combine(destDir, "lua");
+                if (Directory.Exists(destLua))
+                {
+                    try
+                    {
+                        foreach (string f in Directory.GetFiles(destLua, "*.lua"))
+                            list.Add(f);
+                    }
+                    catch { }
+                }
+            }
+            return list;
+        }
+
+        static void RemoveObsoleteEngineFiles(string src, string destDir)
+        {
+            foreach (string p in CollectObsoleteEngineFiles(src, destDir))
+            {
+                try { if (File.Exists(p)) File.Delete(p); } catch { }
+            }
+            bool targetV2 = File.Exists(Path.Combine(src, "bin", "winws2.exe"));
+            if (!targetV2)
+            {
+                string destLua = Path.Combine(destDir, "lua");
+                try
+                {
+                    if (Directory.Exists(destLua) && Directory.GetFileSystemEntries(destLua).Length == 0)
+                        Directory.Delete(destLua, false);
+                }
+                catch { }
+            }
         }
 
         // Скачать файл и сверить с ожидаемой суммой. Ошибка загрузки остаётся в
@@ -214,10 +308,15 @@ namespace ZapretStudio
                 // обход» ровно тогда, когда приложение обход уже остановило само.
                 var targets = CollectTargets(src, destDir);
                 PreserveUserData(targets, destDir);
+                var obsolete = CollectObsoleteEngineFiles(src, destDir);
                 var locked = new List<string>();
                 for (int attempt = 0; attempt < LockCheckTries; attempt++)
                 {
                     locked = LockedNames(targets);
+                    foreach (string obs in obsolete)
+                    {
+                        if (IsFileLocked(obs)) locked.Add(Path.GetFileName(obs));
+                    }
                     if (locked.Count == 0) break;
                     if (attempt + 1 < LockCheckTries) System.Threading.Thread.Sleep(LockCheckDelayMs);
                 }
@@ -231,7 +330,11 @@ namespace ZapretStudio
                 if (onStage != null) onStage("replace");
                 var copyErrors = new List<string>();
                 CopyStaged(targets, copyErrors);
-                if (copyErrors.Count == 0) RemoveStaleStrategies(src, destDir);
+                if (copyErrors.Count == 0)
+                {
+                    RemoveStaleStrategies(src, destDir);
+                    RemoveObsoleteEngineFiles(src, destDir);
+                }
                 DeleteDirSafe(tmp);
                 if (copyErrors.Count > 0)
                 {

@@ -203,7 +203,7 @@ namespace ZapretStudio
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
                 string p = dlg.SelectedPath;
-                if (File.Exists(Path.Combine(p, "bin", "winws.exe")))
+                if (Core.HasZapretBinary(p))
                 {
                     Core.SetRoot(p);
                     Core.RememberRoot(p);
@@ -250,8 +250,9 @@ namespace ZapretStudio
                 {
                     // Имя архива и его SHA-256 приходят из GitHub API; без
                     // контрольной суммы установка отменяется.
-                    string url, zipSha;
-                    if (!Core.ZapretZipAssets(out url, out zipSha))
+                    string url, zipSha, dlTag;
+                    bool dlPre;
+                    if (!Core.ZapretZipAssets(out url, out zipSha, out dlTag, out dlPre))
                     {
                         try
                         {
@@ -313,9 +314,10 @@ namespace ZapretStudio
                         Dispatcher.Invoke((Action)delegate
                         {
                             _busy = false;
-                            if (ex && File.Exists(Path.Combine(target, "bin", "winws.exe")))
+                            if (ex && Core.HasZapretBinary(target))
                             {
                                 Core.SetRoot(target);
+                                Core.ZapretMarkInstalled(dlTag);
                                 Core.RememberRoot(target);
                                 _status.Text = Loc.T("dl.done");
                                 Core.Good(string.Format(Loc.T("dl.installed"), target));

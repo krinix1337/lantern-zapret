@@ -1,6 +1,6 @@
 ﻿; Lantern Installer — Inno Setup 6
 #define AppName "Lantern"
-#define AppVersion "10.3"
+#define AppVersion "10.4"
 #define AppPublisher "krinix1337"
 #define AppURL "https://github.com/krinix1337/lantern-zapret"
 #define AppExeName "Lantern.exe"
@@ -63,7 +63,7 @@ Filename: "{sys}\net.exe"; Parameters: "stop zapret"; Flags: runhidden; RunOnceI
 ; {app}\zapret\bin не удаляется: winws.exe и WinDivert64.sys залочены.
 ; Снимаем только процессы из папки {app}: прежний taskkill /IM winws.exe
 ; убивал и winws других копий zapret, чего само приложение сознательно избегает.
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-Process winws,TgWsProxy_windows -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith('{app}\', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "KillAppProcesses"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""Get-Process winws,winws2,TgWsProxy_windows -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith('{app}\', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "KillAppProcesses"
 Filename: "{sys}\sc.exe"; Parameters: "delete zapret"; Flags: runhidden; RunOnceId: "DeleteZapret"
 Filename: "{sys}\net.exe"; Parameters: "stop WinDivert"; Flags: runhidden; RunOnceId: "StopWinDivert"
 Filename: "{sys}\sc.exe"; Parameters: "delete WinDivert"; Flags: runhidden; RunOnceId: "DeleteWinDivert"
@@ -75,6 +75,7 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""LanternAutostart""
 [UninstallDelete]
 ; Движок и бинарники — удаляем всегда
 Type: filesandordirs; Name: "{app}\zapret\bin"
+Type: filesandordirs; Name: "{app}\zapret\lua"
 Type: filesandordirs; Name: "{app}\zapret\service.bat"
 Type: files; Name: "{app}\zapret\general*.bat"
 ; {app}\zapret\lists (включая *-user.txt и ipset-all.txt.backup) и

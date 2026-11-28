@@ -94,20 +94,59 @@ namespace ZapretStudio
             catch { return null; }
         }
 
-        // Категория по имени файла (General / ALT / FAKE / SIMPLE / Другая)
+        // Категория по имени файла (General / ALT / FAKE / SIMPLE / YouTube / EXP / Другая)
         public static string CategoryOf(string bat)
         {
             string n = Path.GetFileName(bat ?? "").Trim().ToUpperInvariant();
-            if (n.Contains("SIMPLE")) return "SIMPLE";
-            if (n.Contains("FAKE")) return "FAKE";
-            if (n.Contains("ALT")) return "ALT";
+            if (n.Contains("YOUTUBE")) return "YouTube";
+            if (n.Contains("EXP"))     return "EXP";
+            if (n.Contains("SIMPLE"))  return "SIMPLE";
+            if (n.Contains("FAKE"))    return "FAKE";
+            if (n.Contains("ALT"))     return "ALT";
             if (n.Equals("GENERAL.BAT", StringComparison.OrdinalIgnoreCase)) return "General";
             return Loc.T("cat.other");
         }
 
-        // Нейтральное описание: НЕ выдумываем назначение по имени.
+        static readonly Dictionary<string, string> _descCache =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly object _descCacheLock = new object();
+
+        // Точное техническое описание по реальным флагам внутри .bat (поддерживает
+        // как winws 1.x (--dpi-desync), так и winws2 2.x (--lua-desync)).
         public static string DescriptionOf(string bat)
         {
+            if (string.IsNullOrEmpty(bat)) return Loc.T("desc.custom");
+            string file = Path.GetFileName(bat);
+            string full = string.IsNullOrEmpty(Root) ? null : Path.Combine(Root, file);
+            try
+            {
+                if (!string.IsNullOrEmpty(full) && File.Exists(full))
+                {
+                    long ticks = File.GetLastWriteTimeUtc(full).Ticks;
+                    bool isEn = Loc.Lang == "en";
+                    string key = (isEn ? "en|" : "ru|") + full + "|" + ticks;
+                    lock (_descCacheLock)
+                    {
+                        string cached;
+                        if (_descCache.TryGetValue(key, out cached)) return cached;
+                    }
+                    string built = BuildStrategyDescription(file, File.ReadAllText(full), isEn);
+                    if (!string.IsNullOrEmpty(built))
+                    {
+                        lock (_descCacheLock)
+                        {
+                            if (_descCache.Count > 128) _descCache.Clear();
+                            _descCache[key] = built;
+                        }
+                        return built;
+                    }
+                }
+            }
+            catch { }
+
+            string fallback = BuildStrategyDescription(file, null, Loc.Lang == "en");
+            if (!string.IsNullOrEmpty(fallback)) return fallback;
+
             string cat = CategoryOf(bat);
             switch (cat)
             {
@@ -117,6 +156,69 @@ namespace ZapretStudio
                 case "SIMPLE":  return Loc.T("desc.simple");
                 default:        return Loc.T("desc.custom");
             }
+        }
+
+        static string BuildStrategyDescription(string file, string txt, bool isEn)
+        {
+            string upper = Path.GetFileName(file ?? "").Trim().ToUpperInvariant();
+            bool hasQuicUp = !string.IsNullOrEmpty(txt) && txt.IndexOf("quic_upgrade", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            switch (upper)
+            {
+                case "GENERAL.BAT": return Loc.T("sdesc.general");
+                case "GENERAL (ALT).BAT": return Loc.T("sdesc.alt");
+                case "GENERAL (ALT2).BAT": return Loc.T("sdesc.alt2");
+                case "GENERAL (ALT3).BAT": return Loc.T("sdesc.alt3");
+                case "GENERAL (ALT4).BAT": return Loc.T("sdesc.alt4");
+                case "GENERAL (ALT5).BAT": return Loc.T("sdesc.alt5");
+                case "GENERAL (ALT6).BAT": return Loc.T("sdesc.alt6");
+                case "GENERAL (ALT7).BAT": return Loc.T("sdesc.alt7");
+                case "GENERAL (ALT8).BAT": return Loc.T("sdesc.alt8");
+                case "GENERAL (ALT9).BAT": return Loc.T("sdesc.alt9");
+                case "GENERAL (ALT10).BAT": return Loc.T("sdesc.alt10");
+                case "GENERAL (ALT11).BAT": return Loc.T("sdesc.alt11");
+                case "GENERAL (ALT12).BAT": return Loc.T("sdesc.alt12");
+                case "GENERAL (ALT13).BAT": return Loc.T(hasQuicUp ? "sdesc.alt13.quic" : "sdesc.alt13");
+                case "GENERAL (ALT14).BAT": return Loc.T("sdesc.alt14");
+                case "GENERAL (EXP).BAT": return Loc.T("sdesc.exp");
+                case "GENERAL (FAKE TLS AUTO).BAT": return Loc.T("sdesc.fake");
+                case "GENERAL (FAKE TLS AUTO ALT).BAT": return Loc.T("sdesc.fakeAlt");
+                case "GENERAL (FAKE TLS AUTO ALT2).BAT": return Loc.T("sdesc.fakeAlt2");
+                case "GENERAL (FAKE TLS AUTO ALT3).BAT": return Loc.T("sdesc.fakeAlt3");
+                case "GENERAL (FAKE TLS AUTO ALT4).BAT": return Loc.T("sdesc.fakeAlt4");
+                case "GENERAL (SIMPLE FAKE).BAT": return Loc.T("sdesc.simple");
+                case "GENERAL (SIMPLE FAKE ALT).BAT": return Loc.T("sdesc.simpleAlt");
+                case "GENERAL (SIMPLE FAKE ALT2).BAT": return Loc.T("sdesc.simpleAlt2");
+                case "GENERAL (YOUTUBE WS).BAT": return Loc.T("sdesc.ytws");
+                case "GENERAL (YOUTUBE WS2).BAT": return Loc.T("sdesc.ytws2");
+            }
+
+            if (string.IsNullOrEmpty(txt)) return null;
+            bool isV2 = txt.IndexOf("winws2.exe", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isV1 = !isV2 && txt.IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isV2 && !isV1) return Loc.T("desc.custom");
+
+            var traits = new List<string>();
+            if (txt.IndexOf("wssize", StringComparison.OrdinalIgnoreCase) >= 0)
+                traits.Add(isEn ? "YouTube TCP window shrink" : "сжатие TCP-окна для YouTube");
+            if (hasQuicUp)
+                traits.Add(isEn ? "enhanced QUIC bypass" : "улучшенный обход QUIC");
+            if (txt.IndexOf("hostfakesplit", StringComparison.OrdinalIgnoreCase) >= 0)
+                traits.Add(isEn ? "domain spoofing" : "подмена домена");
+            if (txt.IndexOf("multisplit", StringComparison.OrdinalIgnoreCase) >= 0
+                || txt.IndexOf("fakedsplit", StringComparison.OrdinalIgnoreCase) >= 0)
+                traits.Add(isEn ? "packet splitting" : "нарезка пакетов");
+            if (txt.IndexOf("multidisorder", StringComparison.OrdinalIgnoreCase) >= 0
+                || Regex.IsMatch(txt, @"--dpi-desync=[^\s^]*disorder", RegexOptions.IgnoreCase))
+                traits.Add(isEn ? "packet reordering" : "смена порядка пакетов");
+            if (txt.IndexOf("fake_default_tls", StringComparison.OrdinalIgnoreCase) >= 0
+                || txt.IndexOf("fake:blob=tls_", StringComparison.OrdinalIgnoreCase) >= 0
+                || Regex.IsMatch(txt, @"--dpi-desync=[^\s^]*fake", RegexOptions.IgnoreCase))
+                traits.Add(isEn ? "fake TLS" : "фейковый TLS");
+
+            if (traits.Count == 0) return Loc.T("desc.custom");
+            string head = isEn ? "Custom strategy: " : "Пользовательская стратегия: ";
+            return head + string.Join(", ", traits.ToArray()) + ".";
         }
 
         public static string PrettyName(string bat)
@@ -374,37 +476,56 @@ namespace ZapretStudio
             catch { }
         }
 
-        // ---------- Сборка аргументов winws из .bat ----------
+        // ---------- Сборка аргументов winws / winws2 из .bat ----------
         public static string BuildArgs(string batFileName)
         {
+            string exeName;
+            return BuildArgs(batFileName, out exeName);
+        }
+
+        public static string BuildArgs(string batFileName, out string exeName)
+        {
+            exeName = null;
             string full = Path.Combine(Root, batFileName);
             string[] lines = File.ReadAllLines(full);
 
             int start = -1;
             for (int i = 0; i < lines.Length; i++)
-                if (lines[i].IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase) >= 0) { start = i; break; }
+            {
+                if (lines[i].IndexOf("winws2.exe", StringComparison.OrdinalIgnoreCase) >= 0) { start = i; exeName = "winws2.exe"; break; }
+                if (lines[i].IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase) >= 0) { start = i; exeName = "winws.exe"; break; }
+            }
             if (start < 0) throw new Exception(string.Format(Loc.T("strat.noWinws"), batFileName));
 
             var sb = new StringBuilder();
+            bool cont = false;
             for (int i = start; i < lines.Length; i++)
             {
                 string t = lines[i].TrimEnd();
-                bool cont = t.EndsWith("^");
+                // Flowseal 2.x .bat files place blank lines after trailing ^ continuations.
+                if (t.Trim().Length == 0)
+                {
+                    if (cont) continue;
+                    break;
+                }
+                cont = t.EndsWith("^");
                 if (cont) t = t.Substring(0, t.Length - 1);
                 sb.Append(t).Append(' ');
                 if (!cont) break;
             }
             string cmd = sb.ToString();
 
-            int idx = cmd.IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase);
-            cmd = cmd.Substring(idx + 9);
+            int idx = cmd.IndexOf(exeName, StringComparison.OrdinalIgnoreCase);
+            cmd = cmd.Substring(idx + exeName.Length);
             if (cmd.StartsWith("\"")) cmd = cmd.Substring(1);
 
             string tcp, udp; GameValues(out tcp, out udp);
             cmd = cmd.Replace("%BIN%\"", Bin.TrimEnd('\\') + "\"")
                      .Replace("%LISTS%\"", Lists.TrimEnd('\\') + "\"")
+                     .Replace("%LUA%\"", LuaDir.TrimEnd('\\') + "\"")
                      .Replace("%BIN%", Bin)
                      .Replace("%LISTS%", Lists)
+                     .Replace("%LUA%", LuaDir)
                      .Replace("%GameFilterTCP%", tcp)
                      .Replace("%GameFilterUDP%", udp)
                      .Replace("%GameFilter%", GameMode == "udp" ? udp : tcp);

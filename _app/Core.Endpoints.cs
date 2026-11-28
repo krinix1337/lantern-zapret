@@ -27,7 +27,7 @@ namespace ZapretStudio
         public const string ZapretReleaseApi = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
         public const string ZapretReleaseUrl = "https://github.com/Flowseal/zapret-discord-youtube/releases/latest";
         public const string ZapretVersionUrl = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/version.txt";
-        public const string ZapretReleasesApi = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases?per_page=6";
+        public const string ZapretReleasesApi = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases?per_page=10";
         public const string ZapretReleasesPage = "https://github.com/Flowseal/zapret-discord-youtube/releases";
 
         // ---- Списки (ipset / hosts) ----
@@ -81,6 +81,89 @@ namespace ZapretStudio
             public string Tag;
             public string Date;    // published_at как прислал GitHub (ISO 8601 UTC)
             public string Notes;
+            public bool Prerelease;
+            public bool Draft;
+        }
+
+        public static bool TopLevelBool(string obj, string key)
+        {
+            if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(key)) return false;
+            int depth = 0;
+            bool inStr = false, esc = false;
+            for (int i = 0; i < obj.Length; i++)
+            {
+                char c = obj[i];
+                if (inStr)
+                {
+                    if (esc) { esc = false; continue; }
+                    if (c == '\\') { esc = true; continue; }
+                    if (c == '"') inStr = false;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    if (depth == 1 && i + 1 + key.Length < obj.Length
+                        && string.Compare(obj, i + 1, key, 0, key.Length, StringComparison.Ordinal) == 0
+                        && obj[i + 1 + key.Length] == '"')
+                    {
+                        int k = i + 2 + key.Length;
+                        while (k < obj.Length && char.IsWhiteSpace(obj[k])) k++;
+                        if (k < obj.Length && obj[k] == ':')
+                        {
+                            k++;
+                            while (k < obj.Length && char.IsWhiteSpace(obj[k])) k++;
+                            return k + 4 <= obj.Length && string.Compare(obj, k, "true", 0, 4, StringComparison.Ordinal) == 0;
+                        }
+                    }
+                    inStr = true;
+                    continue;
+                }
+                if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') depth--;
+            }
+            return false;
+        }
+
+        public static string ReleaseTag(string obj)
+        {
+            return TopLevelField(obj, "tag_name");
+        }
+
+        public static bool IsPrereleaseTag(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return false;
+            return tag.IndexOf('-') >= 0;
+        }
+
+        public static string SelectZapretReleaseElement(string releasesJson, bool includePrerelease)
+        {
+            return SelectReleaseElement(releasesJson, includePrerelease, ".zip");
+        }
+
+        public static string SelectReleaseElement(string releasesJson, bool includePrerelease, string assetNameOrSuffix)
+        {
+            if (string.IsNullOrEmpty(releasesJson)) return null;
+            int open = releasesJson.IndexOf('[');
+            if (open < 0) return null;
+            foreach (string el in ObjectElements(releasesJson, open))
+            {
+                if (TopLevelBool(el, "draft")) continue;
+                bool isPre = TopLevelBool(el, "prerelease");
+                if (!includePrerelease && isPre) continue;
+                string tag = TopLevelField(el, "tag_name");
+                if (string.IsNullOrEmpty(tag)) continue;
+                if (!string.IsNullOrEmpty(assetNameOrSuffix))
+                {
+                    bool hasAsset = false;
+                    foreach (var a in ReleaseAssets(el))
+                    {
+                        if (a.Key.EndsWith(assetNameOrSuffix, StringComparison.OrdinalIgnoreCase)) { hasAsset = true; break; }
+                    }
+                    if (!hasAsset) continue;
+                }
+                return el;
+            }
+            return null;
         }
 
         // Ответ /releases?per_page=N — это МАССИВ объектов релизов. Поля берём
@@ -105,7 +188,9 @@ namespace ZapretStudio
                 {
                     Tag = TopLevelField(el, "tag_name"),
                     Date = TopLevelField(el, "published_at"),
-                    Notes = TopLevelField(el, "body")
+                    Notes = TopLevelField(el, "body"),
+                    Prerelease = TopLevelBool(el, "prerelease"),
+                    Draft = TopLevelBool(el, "draft")
                 };
                 if (!string.IsNullOrEmpty(r.Tag)) result.Add(r);
             }

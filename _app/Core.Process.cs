@@ -162,24 +162,37 @@ namespace ZapretStudio
         {
             try
             {
-                string file = p.MainModule.FileName;
-                return string.Equals(Path.GetFullPath(file), Path.GetFullPath(WinwsExe), StringComparison.OrdinalIgnoreCase);
+                string file = Path.GetFullPath(p.MainModule.FileName);
+                return string.Equals(file, Path.GetFullPath(Winws2Exe), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(file, Path.GetFullPath(Winws1Exe), StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
+        }
+
+        internal static List<Process> AllWinwsProcesses()
+        {
+            var result = new List<Process>();
+            string[] names = { "winws", "winws2" };
+            foreach (string name in names)
+            {
+                try
+                {
+                    foreach (var p in Process.GetProcessesByName(name))
+                        result.Add(p);
+                }
+                catch { }
+            }
+            return result;
         }
 
         static List<Process> RootWinwsProcesses()
         {
             var result = new List<Process>();
-            try
+            foreach (var p in AllWinwsProcesses())
             {
-                foreach (var p in Process.GetProcessesByName("winws"))
-                {
-                    if (IsRootWinws(p)) result.Add(p);
-                    else p.Dispose();
-                }
+                if (IsRootWinws(p)) result.Add(p);
+                else { try { p.Dispose(); } catch { } }
             }
-            catch { }
             return result;
         }
 
@@ -189,22 +202,18 @@ namespace ZapretStudio
         public static List<string> ForeignWinwsPaths()
         {
             var result = new List<string>();
-            try
+            foreach (var p in AllWinwsProcesses())
             {
-                foreach (var p in Process.GetProcessesByName("winws"))
+                try
                 {
-                    try
-                    {
-                        if (IsRootWinws(p)) continue;
-                        string file = null;
-                        try { file = p.MainModule.FileName; } catch { }
-                        result.Add(string.IsNullOrEmpty(file) ? "winws.exe (pid " + p.Id + ")" : file);
-                    }
-                    catch { }
-                    finally { try { p.Dispose(); } catch { } }
+                    if (IsRootWinws(p)) continue;
+                    string file = null;
+                    try { file = p.MainModule.FileName; } catch { }
+                    result.Add(string.IsNullOrEmpty(file) ? p.ProcessName + ".exe (pid " + p.Id + ")" : file);
                 }
+                catch { }
+                finally { try { p.Dispose(); } catch { } }
             }
-            catch { }
             return result;
         }
 
@@ -232,7 +241,9 @@ namespace ZapretStudio
                         // отвечал бы «работает» за уже умерший экземпляр.
                         DateTime st = DateTime.MinValue;
                         try { st = p.StartTime; } catch { }
-                        if (!p.HasExited && p.ProcessName.Equals("winws", StringComparison.OrdinalIgnoreCase)
+                        bool isWinwsProc = p.ProcessName.Equals("winws", StringComparison.OrdinalIgnoreCase)
+                                        || p.ProcessName.Equals("winws2", StringComparison.OrdinalIgnoreCase);
+                        if (!p.HasExited && isWinwsProc
                             && (_lastKnownWinwsStart == DateTime.MinValue || st == _lastKnownWinwsStart))
                             return true;
                     }
@@ -271,23 +282,29 @@ namespace ZapretStudio
             }
         }
 
-        public static bool StartWinws(string batFileName)
+        static void EnsureTcpTimestampsIfNeeded(string args)
         {
-            EnsureUserLists();
-            string args;
-            try { args = BuildArgs(batFileName); }
-            catch (Exception ex) { Say(Sev.Err, "StartWinws: " + ex.Message); return false; }
-
-            // service.bat на каждом запуске стратегии вызывает :tcp_enable —
-            // netsh interface tcp set global timestamps=enabled. Группы правил с
-            // --dpi-desync-fooling=ts без меток времени RFC 1323 не работают,
-            // поэтому одна и та же стратегия из bat шла, а из приложения — нет.
-            // Держим поведение bat.
-            if (args.IndexOf("fooling=ts", StringComparison.OrdinalIgnoreCase) >= 0 && !TcpTimestampsEnabled())
+            if (string.IsNullOrEmpty(args)) return;
+            if ((args.IndexOf("fooling=ts", StringComparison.OrdinalIgnoreCase) >= 0
+                 || args.IndexOf("tcp_ts=", StringComparison.OrdinalIgnoreCase) >= 0) && !TcpTimestampsEnabled())
             {
                 if (EnableTcpTimestamps()) Good(Loc.T("winws.tsEnabled"));
                 else Warn(Loc.T("winws.tsFailed"));
             }
+        }
+
+        public static bool StartWinws(string batFileName)
+        {
+            EnsureUserLists();
+            string args, exeName;
+            try { args = BuildArgs(batFileName, out exeName); }
+            catch (Exception ex) { Say(Sev.Err, "StartWinws: " + ex.Message); return false; }
+
+            // service.bat на каждом запуске стратегии вызывает :tcp_enable —
+            // netsh interface tcp set global timestamps=enabled. Группы правил с
+            // --dpi-desync-fooling=ts (zapret 1) и tcp_ts=-600000 (zapret 2) без меток
+            // времени RFC 1323 не работают, поэтому включаем их автоматически.
+            EnsureTcpTimestampsIfNeeded(args);
 
             // Чужой winws (вторая копия zapret — например bat из репозитория при
             // запущенном приложении из C:\Program Files\Lantern\zapret) не
@@ -300,9 +317,15 @@ namespace ZapretStudio
                 Warn(string.Format(Loc.T("winws.foreign"), foreignPaths.Count, string.Join("; ", foreignPaths.ToArray())));
 
             WinwsLogClear();
+            string targetExe = ResolveWinwsExe(exeName);
+            if (!File.Exists(targetExe))
+            {
+                Say(Sev.Err, "StartWinws: missing " + Path.GetFileName(targetExe));
+                return false;
+            }
             var psi = new ProcessStartInfo
             {
-                FileName = WinwsExe, Arguments = args,
+                FileName = targetExe, Arguments = args,
                 WorkingDirectory = Bin.TrimEnd(Path.DirectorySeparatorChar),
                 UseShellExecute = false, CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
@@ -493,14 +516,26 @@ namespace ZapretStudio
             KillWinws();
             WinwsLogClear();
 
-            string args;
-            try { args = BuildArgs(batFileName); }
+            string args, exeName;
+            try { args = BuildArgs(batFileName, out exeName); }
             catch (Exception ex) { Say(Sev.Err, "InstallService: " + ex.Message); return false; }
+
+            EnsureTcpTimestampsIfNeeded(args);
 
             // ImagePath службы: "<путь к winws.exe>" <аргументы>. Путь берём в
             // кавычки — он может содержать пробелы; всю строку целиком передаём
             // sc.exe как один аргумент через Arg().
-            string binPath = "\"" + WinwsExe + "\" " + args;
+            string targetExe = ResolveWinwsExe(exeName);
+            if (!File.Exists(targetExe))
+            {
+                Say(Sev.Err, "InstallService: missing " + Path.GetFileName(targetExe));
+                return false;
+            }
+            string svcArgs = string.Equals(exeName, "winws2.exe", StringComparison.OrdinalIgnoreCase)
+                && args.IndexOf("--chdir", StringComparison.OrdinalIgnoreCase) < 0
+                ? "--chdir " + args
+                : args;
+            string binPath = "\"" + targetExe + "\" " + svcArgs;
             string err;
             if (!Run("sc", "create " + ServiceName + " binPath= " + Arg(binPath) + " DisplayName= \"zapret\" start= auto", 20000, out err))
             {

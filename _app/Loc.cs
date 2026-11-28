@@ -382,7 +382,7 @@ namespace ZapretStudio
             A("desc.alt",     "Альтернативный набор параметров десинхронизации DPI.", "Alternative DPI desync parameter set.");
             A("desc.fake",    "Стратегия с использованием поддельного TLS ClientHello.", "Strategy using a fake TLS ClientHello.");
             A("desc.simple",  "Упрощённый набор параметров десинхронизации.", "Simplified desync parameter set.");
-            A("desc.custom",  "Пользовательская стратегия. Описание отсутствует.", "Custom strategy. No description available.");
+            A("desc.custom",  "Пользовательская стратегия.", "Custom strategy.");
             A("game.on.all",  "Включён (TCP и UDP)", "On (TCP and UDP)");
             A("game.on.tcp",  "Включён (TCP)",       "On (TCP)");
             A("game.on.udp",  "Включён (UDP)",       "On (UDP)");
@@ -553,8 +553,8 @@ namespace ZapretStudio
             A("updates.title", "Обновления", "Updates");
             A("updates.sub", "Проверка и установка обновлений компонентов.", "Check and install component updates.");
             A("updates.check", "Проверить обновления", "Check for updates");
-            A("updates.zapret.title", "Движок zapret (Flowseal)", "zapret engine (Flowseal)");
-            A("updates.zapret.desc", "Движок обхода DPI и фильтрации трафика", "DPI bypass and traffic filtering engine");
+            A("updates.zapret.title", "zapret — движок и стратегии (Flowseal)", "zapret — engine and strategies (Flowseal)");
+            A("updates.zapret.desc", "Движок обхода DPI (winws / winws2), встроенные стратегии (.bat) и списки", "DPI bypass engine (winws / winws2), bundled strategies (.bat) and lists");
             A("updates.tg.title", "Telegram-прокси (TG-WS-Proxy)", "Telegram proxy (TG-WS-Proxy)");
             A("updates.tg.desc", "Локальный MTProto-прокси для Telegram Desktop", "Local MTProto proxy for Telegram Desktop");
             A("updates.app.title", "Приложение Lantern", "Lantern application");
@@ -794,6 +794,47 @@ namespace ZapretStudio
             A("service.foreign.remove", "Удалить чужую службу", "Remove foreign service");
             A("service.foreign.takeoverOk", "Служба переустановлена и переведена под управление Lantern", "Service reinstalled and taken over by Lantern");
             A("service.foreign.removeOk", "Чужая служба успешно удалена из системы", "Foreign service removed successfully");
+
+            // Канал обновлений и pre-release (-rc / winws2)
+            A("updates.channel.title", "Канал обновлений", "Update channel");
+            A("updates.channel.stable", "Только стабильные", "Stable only");
+            A("updates.channel.pre", "С pre-release (-rc)", "Include pre-releases (-rc)");
+            A("updates.channel.rcHint",
+                "Ветка релизов для всех компонентов. -rc (Release Candidate) — предрелизная тестовая сборка перед финальным выпуском; при желании можно откатиться обратно.",
+                "Release channel for all components. -rc (Release Candidate) is a pre-release test build before final release; you can roll back at any time.");
+            A("updates.prerelease.badge", "pre-release", "pre-release");
+            A("updates.zap.switchStable", "Откатить на стабильную", "Switch to stable");
+            A("updates.zap.switchStableConfirm",
+                "Сейчас установлена предрелизная версия ({0}).\n\nПереключиться обратно на последний стабильный релиз ({1})?",
+                "A pre-release build ({0}) is currently installed.\n\nSwitch back to the latest stable release ({1})?");
+
+            A("sdesc.general", "Базовая стратегия: мягкая нарезка пакетов без ложных TLS.", "Default strategy: gentle packet splitting without fake TLS packets.");
+            A("sdesc.alt", "Альтернатива с клоном живого TLS и разделением на ложные фрагменты.", "Alternative using live TLS cloning and split fake fragments.");
+            A("sdesc.alt2", "Нарезка пакетов со смещением без фейков — если обманки не проходят.", "Offset packet splitting without fakes — useful when fakes are blocked.");
+            A("sdesc.alt3", "Подмена домена (SNI) и фейковый TLS для провайдеров с проверкой заголовков.", "Domain (SNI) spoofing and fake TLS for ISPs inspecting headers.");
+            A("sdesc.alt4", "Нарезка + фейковый TLS со сдвигом счётчика пакетов и усилением UDP.", "Packet splitting + fake TLS with shifted sequence numbers and UDP boost.");
+            A("sdesc.alt5", "Маскировка старта соединения (SynData) и перестановка пакетов.", "Disguises connection handshake (SynData) and reorders packets.");
+            A("sdesc.alt6", "Универсальная нарезка трафика без фейковых пакетов (запасной вариант).", "Universal packet splitting without fake packets (reliable fallback).");
+            A("sdesc.alt7", "Точная нарезка на границе TLS и SynData без ложных пакетов.", "Precise split at TLS boundary + SynData without fake packets.");
+            A("sdesc.alt8", "Только поддельные TLS-пакеты со сдвигом счётчика, без нарезки трафика.", "Fake TLS packets only (shifted sequence), without packet splitting.");
+            A("sdesc.alt9", "Подмена домена и нарезка с искажённой TCP-подписью для сложных фильтров.", "Domain spoofing and splitting with TCP MD5 trick for strict DPI.");
+            A("sdesc.alt10", "Только поддельные TLS/STUN-пакеты через метки времени, без нарезки.", "Fake TLS/STUN packets via TCP timestamps only, without splitting.");
+            A("sdesc.alt11", "Комбинированный вариант: нарезка, фейковый TLS и усиление UDP/QUIC.", "Combined profile: packet splitting, fake TLS, and UDP/QUIC boost.");
+            A("sdesc.alt12", "Нарезка + подмена домена и фейковый TLS — сбалансированный запасной профиль.", "Splitting + domain spoofing and fake TLS — balanced fallback profile.");
+            A("sdesc.alt13.quic", "Улучшенный обход QUIC + подмена домена, нарезка и смена порядка пакетов.", "Enhanced QUIC bypass + domain spoofing, splitting and packet reordering.");
+            A("sdesc.alt13", "Подмена домена, нарезка и фейковый TLS с усиленным перебором правил.", "Domain spoofing, packet splitting and fake TLS across extended ports.");
+            A("sdesc.alt14", "Смена порядка пакетов + случайный фейковый TLS и усиленный обход QUIC.", "Packet reordering + randomized fake TLS and enhanced QUIC bypass.");
+            A("sdesc.exp", "Экспериментальная усиленная схема: совмещает несколько методов обхода.", "Experimental heavy profile: combines multiple DPI bypass techniques.");
+            A("sdesc.fake", "Автоподмена TLS со сменой порядка пакетов и усилением UDP/QUIC.", "Randomized fake TLS with packet reordering and UDP/QUIC boost.");
+            A("sdesc.fakeAlt", "Автоподмена TLS и нарезка с ложными фрагментами (хорошо для Discord).", "Randomized fake TLS and fake-fragment splitting (good for Discord).");
+            A("sdesc.fakeAlt2", "Автоподмена TLS с точной нарезкой первого пакета.", "Randomized fake TLS with precise first-packet splitting.");
+            A("sdesc.fakeAlt3", "Автоподмена TLS + улучшенный обход QUIC и многоточечная нарезка.", "Randomized fake TLS + enhanced QUIC bypass and multi-point splitting.");
+            A("sdesc.fakeAlt4", "Автоподмена TLS + улучшенный обход QUIC, нарезка и перестановка пакетов.", "Randomized fake TLS + enhanced QUIC bypass, split and packet reorder.");
+            A("sdesc.simple", "Облегчённая: фейковый TLS и подмена домена без сложных правил.", "Lightweight: fake TLS and domain spoofing without complex rules.");
+            A("sdesc.simpleAlt", "Облегчённая: только фейковые TLS-пакеты со сдвигом счётчика, без нарезки.", "Lightweight: fake TLS packets only (shifted sequence), without splitting.");
+            A("sdesc.simpleAlt2", "Облегчённая: только фейковые TLS и STUN-пакеты по метке времени.", "Lightweight: fake TLS and STUN packets via timestamps, without split.");
+            A("sdesc.ytws", "Против замедления YouTube: уменьшает TCP-окно и меняет порядок пакетов.", "Anti-YouTube throttling: shrinks TCP window and reorders packets.");
+            A("sdesc.ytws2", "Второй вариант от замедления YouTube: сжатое TCP-окно, нарезка и фейк TLS.", "Alternative anti-YouTube throttling: shrunk TCP window, split and fake TLS.");
 
             // Сброс настроек
             A("settings.sec.maintenance", "Сброс и обслуживание", "Maintenance & Reset");

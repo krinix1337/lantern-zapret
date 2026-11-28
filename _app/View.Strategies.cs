@@ -546,7 +546,10 @@ namespace ZapretStudio
 
         Border CatBadge(string cat)
         {
-            Color c = cat == "FAKE" ? Theme.AccentMain : cat == "ALT" ? Theme.Warn : Theme.TextMuted;
+            Color c = (cat == "FAKE" || cat == "EXP") ? Theme.AccentMain
+                    : cat == "YouTube" ? Theme.Ok
+                    : cat == "ALT" ? Theme.Warn
+                    : Theme.TextMuted;
             var tb = new TextBlock
             {
                 Text = cat,

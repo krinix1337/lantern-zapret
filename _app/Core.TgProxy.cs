@@ -248,6 +248,17 @@ namespace ZapretStudio
         // Последняя версия из GitHub Releases (tag_name). Вызывать из фонового потока.
         public static string TgProxyLatestVersion()
         {
+            if (ZapretPrereleaseChannel)
+            {
+                string el = Endpoints.SelectReleaseElement(
+                    HttpGetJson(Endpoints.TgProxyReleasesApi), true, TgProxyAssetName());
+                if (!string.IsNullOrEmpty(el))
+                {
+                    string tag = Endpoints.ReleaseTag(el);
+                    if (!string.IsNullOrEmpty(tag)) return tag;
+                }
+                if (Endpoints.IsPrereleaseTag(TgProxyLocalVersion())) return null;
+            }
             return FetchLatestTag(TgProxyReleaseApi, TgProxyReleasePage);
         }
 
@@ -314,7 +325,9 @@ namespace ZapretStudio
         {
             error = null;
             string asset = TgProxyAssetName();
-            string json = FetchReleaseJson(TgProxyReleaseApi);
+            string json = ZapretPrereleaseChannel
+                ? Endpoints.SelectReleaseElement(HttpGetJson(Endpoints.TgProxyReleasesApi), true, asset)
+                : FetchReleaseJson(TgProxyReleaseApi);
             if (string.IsNullOrEmpty(json)) { error = Loc.T("dl.hashMissing"); return false; }
 
             string url = Endpoints.ReleaseAssetUrl(json, asset);
