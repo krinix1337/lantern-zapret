@@ -52,6 +52,7 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
         public static string WinwsExe   { get { return File.Exists(Winws2Exe) ? Winws2Exe : Winws1Exe; } }
         public static string WinDivertSys { get { if (_wdSys == null) _wdSys = Path.Combine(SafeRoot, "bin", "WinDivert64.sys"); return _wdSys; } }
         public static string GameFlag   { get { if (_gameFlag == null) _gameFlag = Path.Combine(SafeRoot, "utils", "game_filter.enabled"); return _gameFlag; } }
+        public static string YoutubeWsFlag { get { if (_youtubeWsFlag == null) _youtubeWsFlag = Path.Combine(SafeRoot, "utils", "youtube_ws.enabled"); return _youtubeWsFlag; } }
         public static string ConfigFile
         {
             get
@@ -72,12 +73,28 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
         public const string ServiceName = "zapret";
 
         static string sep { get { return Path.DirectorySeparatorChar.ToString(); } }
-        static string _bin, _lists, _luaDir, _utilsDir, _winws1Exe, _winws2Exe, _wdSys, _gameFlag, _configFile, _targetsFile, _ipsetFile, _localVerFile;
+        static string _bin, _lists, _luaDir, _utilsDir, _winws1Exe, _winws2Exe, _wdSys, _gameFlag, _youtubeWsFlag, _configFile, _targetsFile, _ipsetFile, _localVerFile;
 
         public static bool HasZapretBinary(string dir)
         {
             if (string.IsNullOrEmpty(dir)) return false;
             return File.Exists(Path.Combine(dir, "bin", "winws2.exe")) || File.Exists(Path.Combine(dir, "bin", "winws.exe"));
+        }
+
+        public static bool SupportsYoutubeWs()
+        {
+            if (!IsZapret2) return false;
+            if (File.Exists(Path.Combine(SafeRoot, "lua", "wssize-retry.lua"))) return true;
+            try
+            {
+                foreach (var bat in Directory.GetFiles(Root, "general*.bat"))
+                {
+                    if (File.ReadAllText(bat).IndexOf("%YoutubeWS", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         public static string ResolveWinwsExe(string exeName)
@@ -213,7 +230,7 @@ public static string Bin        { get { if (_bin == null) _bin = Path.Combine(Sa
 
         static void InvalidatePaths()
         {
-            _bin = _lists = _luaDir = _utilsDir = _winws1Exe = _winws2Exe = _wdSys = _gameFlag = _configFile = _targetsFile = _ipsetFile = _localVerFile = null;
+            _bin = _lists = _luaDir = _utilsDir = _winws1Exe = _winws2Exe = _wdSys = _gameFlag = _youtubeWsFlag = _configFile = _targetsFile = _ipsetFile = _localVerFile = null;
         }
 
         public static string FmtTime(TimeSpan t)

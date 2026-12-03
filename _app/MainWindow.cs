@@ -1865,13 +1865,10 @@ namespace ZapretStudio
             if (IsActive2()) StopAll();
             else
             {
-                if (string.IsNullOrEmpty(_currentStrategyFile))
-                {
-                    var files = Core.GetStrategyFiles();
-                    if (files.Count == 0) { Warn(Loc.T("mw.noStrats")); return; }
-                    _currentStrategyFile = files[0];
-                }
-                RunStrategy(_currentStrategyFile);
+                string strat = Core.ResolveAvailableStrategy(_currentStrategyFile);
+                if (string.IsNullOrEmpty(strat)) { Warn(Loc.T("mw.noStrats")); return; }
+                _currentStrategyFile = strat;
+                RunStrategy(strat);
             }
         }
 
@@ -2062,18 +2059,15 @@ namespace ZapretStudio
 
         public void RestartCurrent()
         {
-            if (string.IsNullOrEmpty(_currentStrategyFile))
-            {
-                var files = Core.GetStrategyFiles();
-                if (files.Count > 0) _currentStrategyFile = files[0];
-            }
-            if (string.IsNullOrEmpty(_currentStrategyFile)) { Warn(Loc.T("mw.noStratSel")); return; }
+            string strat = Core.ResolveAvailableStrategy(_currentStrategyFile);
+            if (string.IsNullOrEmpty(strat)) { Warn(Loc.T("mw.noStratSel")); return; }
+            _currentStrategyFile = strat;
             Core.Info(Loc.T("mw.restarting"));
             UiPost(delegate { ShowToast(Loc.T("mw.restarting"), Sev.Info); });
             // Отдельный StopAll не нужен: RunStrategyCore сам останавливает службу
             // и снимает winws. Прежняя пара StopAll()+RunStrategy() при переходе на
             // асинхронный запуск дала бы две конкурирующие операции и «занято».
-            RunStrategy(_currentStrategyFile);
+            RunStrategy(strat);
         }
 
         // ---------- Полный перезапуск (кнопка в шапке) ----------
@@ -2091,12 +2085,8 @@ namespace ZapretStudio
         {
             if (_restartingAll || Core.WinwsOperationActive()) { Warn(Loc.T("mw.busy")); ShowToast(Loc.T("mw.busy"), Sev.Warn); return; }
 
-            if (string.IsNullOrEmpty(_currentStrategyFile))
-            {
-                var files = Core.GetStrategyFiles();
-                if (files.Count > 0) _currentStrategyFile = files[0];
-            }
-            string strategy = _currentStrategyFile;
+            string strategy = Core.ResolveAvailableStrategy(_currentStrategyFile);
+            if (!string.IsNullOrEmpty(strategy)) _currentStrategyFile = strategy;
             bool asService = Core.ServiceState() == "running";
             bool asManual = !asService && Core.IsWinwsRunning();
             bool doBypass = asService || asManual || !string.IsNullOrEmpty(strategy);
@@ -2472,7 +2462,7 @@ namespace ZapretStudio
         {
             if (_updating) return;
             _updating = true;
-            string tmpDir = null, zip = null, root = null, restartStrategy = null;
+            string tmpDir = null, zip = null, root = null, restartStrategy = null, svcStrategy = null;
             bool restartService = false, restartManual = false;
             // Подготовка (ServiceState, IsWinwsRunning, CreateDirectory в %TEMP%,
             // доступ к _updateLine) шла ДО try: исключение здесь оставляло
@@ -2483,6 +2473,7 @@ namespace ZapretStudio
                 restartService = Core.ServiceState() == "running";
                 restartManual = !restartService && Core.IsWinwsRunning();
                 restartStrategy = _currentStrategyFile;
+                svcStrategy = restartService ? Core.ServiceStrategy() : null;
                 tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lantern_" + Guid.NewGuid().ToString("N"));
                 System.IO.Directory.CreateDirectory(tmpDir);
                 zip = System.IO.Path.Combine(tmpDir, "zapret_update.zip");
@@ -2509,18 +2500,44 @@ namespace ZapretStudio
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 bool stopAttempted = false;
+                bool extracted = false;
                 Action restoreBypass = delegate
                 {
                     stopAttempted = false;
                     try
                     {
+                        string preferred = !string.IsNullOrEmpty(svcStrategy) ? svcStrategy + ".bat" : restartStrategy;
+                        string targetStrat = Core.ResolveAvailableStrategy(preferred);
+                        if (string.IsNullOrEmpty(targetStrat)) targetStrat = Core.ResolveAvailableStrategy(restartStrategy);
                         if (restartService)
                         {
-                            if (Core.ServiceExists() && Core.ServiceState() != "running")
-                                RestartInSameMode(true, false, restartStrategy);
+                            // После смены движка/формата стратегий (1.x -> 2.x, новые переменные)
+                            // прежняя служба ссылается на старый exe или старые аргументы:
+                            // переустанавливаем службу на актуальный бинарник и стратегию.
+                            if (extracted && !string.IsNullOrEmpty(targetStrat) && Core.IsAdmin())
+                            {
+                                if (Core.TryBeginWinwsOperation())
+                                {
+                                    try
+                                    {
+                                        if (Core.InstallService(targetStrat))
+                                        {
+                                            _currentStrategyFile = targetStrat;
+                                            Core.Set("last_strategy", targetStrat); Core.SaveConfig();
+                                            UiPost(delegate { RefreshTop(); });
+                                        }
+                                    }
+                                    finally { Core.EndWinwsOperation(); }
+                                }
+                            }
+                            else if (Core.ServiceExists() && Core.ServiceState() != "running")
+                                RestartInSameMode(true, false, targetStrat ?? restartStrategy);
                         }
-                        else if (restartManual && !string.IsNullOrEmpty(restartStrategy) && !Core.IsWinwsRunning())
-                            RunStrategy(restartStrategy);
+                        else if (restartManual && !string.IsNullOrEmpty(targetStrat) && !Core.IsWinwsRunning())
+                        {
+                            _currentStrategyFile = targetStrat;
+                            RunStrategy(targetStrat);
+                        }
                     }
                     catch (Exception exRestore) { Core.Warn("Update: restore bypass: " + Core.Short(exRestore.Message)); }
                 };
@@ -2639,6 +2656,7 @@ namespace ZapretStudio
                         }
                         catch { }
                     });
+                    extracted = ex;
                     Core.DeleteDirSafe(tmpDir);
                     // Поднимаем обход сразу, до модального окна с описанием
                     // релиза: иначе он ждал, пока пользователь нажмёт «ОК».

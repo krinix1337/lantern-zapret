@@ -2033,6 +2033,8 @@ namespace ZapretStudio
                     Assert(!string.IsNullOrEmpty(d) && !d.Contains("отсутствует"), "unexpected desc=" + d);
                     string yt = Core.DescriptionOf("general (YouTube WS).bat");
                     Assert(yt.Contains("YouTube") && !yt.Contains("badseq"), "unexpected yt desc=" + yt);
+                    Assert(Core.ResolveAvailableStrategy("general_v2.bat") == "general_v2.bat");
+                    Assert(Core.ResolveAvailableStrategy("deleted_old.bat") == "general_v2.bat");
                 });
 
                 Try("winws2 BuildArgs blank-line & LUA", delegate
@@ -2047,6 +2049,65 @@ namespace ZapretStudio
                     Assert(args.Contains("--ipset-exclude=\"" + Core.Lists + "ipset-exclude.txt\""), "ipset-exclude stripped: " + args);
                     Assert(!args.Contains("ipset-all.txt"), "ipset block not stripped when disabled: " + args);
                     Assert(!args.Contains("@echo"), "trailing echo leaked into args: " + args);
+                });
+
+                Try("zapret 2.0.0 YoutubeWS options, profile & lua check", delegate
+                {
+                    File.WriteAllText(Path.Combine(root2, "lua", "quic-upgrade.lua"), "-- quic");
+                    File.WriteAllText(Path.Combine(root2, "lua", "wssize-compensate.lua"), "-- wsc");
+                    File.WriteAllText(Path.Combine(root2, "lua", "wssize-retry.lua"), "-- wsr");
+                    File.WriteAllText(Path.Combine(root2, "general_v200.bat"),
+                        "@echo off\r\n" +
+                        "set \"BIN=%~dp0bin\\\"\r\n" +
+                        "set \"LISTS=%~dp0lists\\\"\r\n" +
+                        "set \"LUA=%~dp0lua\\\"\r\n" +
+                        "start \"\" /min \"%BIN%winws2.exe\" --wf-tcp-out=80,443,%GameFilterTCP% --wf-udp-out=443,%GameFilterUDP% %YoutubeWSOptions% ^\r\n" +
+                        "\r\n" +
+                        "--lua-init=@\"%LUA%blobs.lua\" ^\r\n" +
+                        "--lua-init=@\"%LUA%quic-upgrade.lua\" ^\r\n" +
+                        "--template=i ^\r\n" +
+                        "--ipset-exclude=\"%LISTS%ipset-exclude.txt\" ^\r\n" +
+                        "--new ^\r\n" +
+                        "%YoutubeWSProfile% ^\r\n" +
+                        "--name=\"Domain TLS\" ^\r\n" +
+                        "--ipset=\"%LISTS%ipset-all.txt\" ^\r\n" +
+                        "--lua-desync=fake:blob=quic_google\r\n");
+
+                    Assert(Core.SupportsYoutubeWs(), "expected 2.0.0 YoutubeWS support");
+                    Assert(Core.YoutubeWsMode == "ws-disorder", "expected default ws-disorder, got=" + Core.YoutubeWsMode);
+
+                    string exe200;
+                    Core.SetBool("ipset_enabled", false);
+                    string aDis = Core.BuildArgs("general_v200.bat", out exe200);
+                    Assert(!aDis.Contains("%YoutubeWS"), "placeholder left: " + aDis);
+                    Assert(aDis.Contains("wssize-compensate.lua") && aDis.Contains("wssize-retry.lua"), "missing wssize lua: " + aDis);
+                    Assert(aDis.Contains("--name=GooglevideoWS") && aDis.Contains("pos=1,midsld-1:ip_id=zero"), "missing disorder profile: " + aDis);
+                    Assert(!aDis.Contains("ipset-all.txt"), "ipset block left when disabled: " + aDis);
+
+                    Core.YoutubeWsMode = "ws-disorder2";
+                    Assert(Core.YoutubeWsMode == "ws-disorder2");
+                    string aDis2 = Core.BuildArgs("general_v200.bat", out exe200);
+                    Assert(aDis2.Contains("pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"), "missing disorder2: " + aDis2);
+
+                    Core.YoutubeWsMode = "ws-fake";
+                    Assert(Core.YoutubeWsMode == "ws-fake");
+                    string aFake = Core.BuildArgs("general_v200.bat", out exe200);
+                    Assert(aFake.Contains("--blob=gz:0x00000000") && aFake.Contains("fake:blob=gz"), "missing ws-fake: " + aFake);
+
+                    Core.YoutubeWsMode = "disabled";
+                    Assert(Core.YoutubeWsMode == "disabled");
+                    string aOff = Core.BuildArgs("general_v200.bat", out exe200);
+                    Assert(!aOff.Contains("%YoutubeWS") && !aOff.Contains("GooglevideoWS") && !aOff.Contains("wssize-"), "disabled leaked YTWS: " + aOff);
+
+                    Assert(Core.EngineIntegrityIssuesAt(root2).Count == 0, "expected clean 2.0.0 layout");
+                    File.Delete(Path.Combine(root2, "lua", "wssize-retry.lua"));
+                    var missWsr = Core.EngineIntegrityIssuesAt(root2);
+                    Assert(missWsr.Count > 0 && string.Join(";", missWsr.ToArray()).Contains("lua/wssize-retry.lua"), "missing wssize-retry.lua not flagged");
+                    File.WriteAllText(Path.Combine(root2, "lua", "wssize-retry.lua"), "-- wsr");
+                    File.Delete(Path.Combine(root2, "lua", "quic-upgrade.lua"));
+                    var missQu = Core.EngineIntegrityIssuesAt(root2);
+                    Assert(missQu.Count > 0 && string.Join(";", missQu.ToArray()).Contains("lua/quic-upgrade.lua"), "missing quic-upgrade.lua not flagged");
+                    File.WriteAllText(Path.Combine(root2, "lua", "quic-upgrade.lua"), "-- quic");
                 });
                 Core.SetBool("ipset_enabled", wasIpset);
 

@@ -22,6 +22,18 @@ namespace ZapretStudio
             catch { return new List<string>(); }
         }
 
+        public static string ResolveAvailableStrategy(string preferred)
+        {
+            var files = GetStrategyFiles();
+            if (files.Count == 0) return null;
+            if (!string.IsNullOrEmpty(preferred))
+            {
+                foreach (var f in files)
+                    if (string.Equals(f, preferred, StringComparison.OrdinalIgnoreCase)) return f;
+            }
+            return files[0];
+        }
+
         static readonly Regex _naturalKeyRegex = new Regex("[0-9]+", RegexOptions.Compiled);
         // public: покрывается юнит-тестом SelfTest.
         public static string NaturalKey(string s)
@@ -364,6 +376,74 @@ namespace ZapretStudio
             }
         }
 
+        // ---------- YouTube WS (zapret 2.0.0+: utils/youtube_ws.enabled) ----------
+        public static string NormalizeYoutubeWsMode(string raw)
+        {
+            string m = (raw ?? "").Trim().ToLowerInvariant();
+            if (m == "disabled" || m == "ws-fake" || m == "ws-disorder" || m == "ws-disorder2")
+                return m;
+            return "ws-disorder";
+        }
+
+        public static string YoutubeWsMode
+        {
+            get
+            {
+                try
+                {
+                    if (!File.Exists(YoutubeWsFlag)) return "ws-disorder";
+                    foreach (var line in File.ReadAllLines(YoutubeWsFlag))
+                    {
+                        var t = line.Trim();
+                        if (t.StartsWith("mode=", StringComparison.OrdinalIgnoreCase))
+                            return NormalizeYoutubeWsMode(t.Substring(5));
+                    }
+                }
+                catch { }
+                return "ws-disorder";
+            }
+            set
+            {
+                try
+                {
+                    string mode = NormalizeYoutubeWsMode(value);
+                    string dir = Path.GetDirectoryName(YoutubeWsFlag);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    WriteFileAtomic(YoutubeWsFlag, "mode=" + mode + "\r\n");
+                }
+                catch { }
+            }
+        }
+
+        static void YoutubeWsValues(out string options, out string profile)
+        {
+            string mode = YoutubeWsMode;
+            if (mode == "disabled")
+            {
+                options = "";
+                profile = "";
+                return;
+            }
+            string actions, extra;
+            switch (mode)
+            {
+                case "ws-fake":
+                    actions = "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero";
+                    extra = " --blob=gz:0x00000000";
+                    break;
+                case "ws-disorder2":
+                    actions = "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero";
+                    extra = "";
+                    break;
+                default:
+                    actions = "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero";
+                    extra = "";
+                    break;
+            }
+            options = "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"" + LuaDir + "wssize-compensate.lua\" --lua-init=@\"" + LuaDir + "wssize-retry.lua\"" + extra;
+            profile = "--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello " + actions + " --new";
+        }
+
         // ---------- IPSet filter (loaded / none / any) ----------
         public const string IpsetSentinel = "203.0.113.113/32";
 
@@ -520,6 +600,7 @@ namespace ZapretStudio
             if (cmd.StartsWith("\"")) cmd = cmd.Substring(1);
 
             string tcp, udp; GameValues(out tcp, out udp);
+            string ytOpts, ytProf; YoutubeWsValues(out ytOpts, out ytProf);
             cmd = cmd.Replace("%BIN%\"", Bin.TrimEnd('\\') + "\"")
                      .Replace("%LISTS%\"", Lists.TrimEnd('\\') + "\"")
                      .Replace("%LUA%\"", LuaDir.TrimEnd('\\') + "\"")
@@ -528,7 +609,9 @@ namespace ZapretStudio
                      .Replace("%LUA%", LuaDir)
                      .Replace("%GameFilterTCP%", tcp)
                      .Replace("%GameFilterUDP%", udp)
-                     .Replace("%GameFilter%", GameMode == "udp" ? udp : tcp);
+                     .Replace("%GameFilter%", GameMode == "udp" ? udp : tcp)
+                     .Replace("%YoutubeWSOptions%", ytOpts)
+                     .Replace("%YoutubeWSProfile%", ytProf);
 
             cmd = UnescapeCaret(cmd);
             if (!IpsetEnabled)

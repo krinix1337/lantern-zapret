@@ -549,6 +549,15 @@ namespace ZapretStudio
             A("filters.game.excludeRtmp", "Исключить RTMP (1935)", "Exclude RTMP (1935)");
             A("filters.game.locked", "🔒 Доступно в zapret 1.10.3+", "🔒 Available in zapret 1.10.3+");
             A("filters.game.updateEngine", "Перейти к обновлениям", "Go to Updates");
+
+            A("filters.sec.ytws",      "YouTube WS (ускорение видео)", "YouTube WS (video boost)");
+            A("filters.ytws",          "Режим обхода для googlevideo", "googlevideo bypass mode");
+            A("filters.ytws.desc",     "Сжимает TCP-окно для загрузки видео YouTube. Может ограничивать пиковую скорость на дальних узлах GGC и влиять на тест YouTubeVideoRedirect.", "Shrinks TCP window for YouTube video loading. May limit peak speed on distant GGC nodes and skew YouTubeVideoRedirect test checks.");
+            A("filters.ytws.disorder", "disorder (по умолчанию)", "disorder (default)");
+            A("filters.ytws.disorder2","disorder2 (альт.)", "disorder2 (alt)");
+            A("filters.ytws.fake",     "ws-fake (с фейком)", "ws-fake (fake TLS)");
+            A("filters.ytws.off",      "Выключен", "Disabled");
+            A("filters.ytws.locked",   "🔒 Доступно в zapret 2.0.0+ (текущая сборка движка не использует %YoutubeWSOptions%)", "🔒 Available in zapret 2.0.0+ (current engine build does not use %YoutubeWSOptions%)");
             // Обновления
             A("updates.title", "Обновления", "Updates");
             A("updates.sub", "Проверка и установка обновлений компонентов.", "Check and install component updates.");

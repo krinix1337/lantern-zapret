@@ -14,7 +14,8 @@ namespace ZapretStudio
         public override string Subtitle { get { return Loc.T("filters.sub"); } }
 
         readonly MainWindow _win;
-        ComboBox _gameMode, _ipsetMode;
+        ComboBox _gameMode, _youtubeWsMode, _ipsetMode;
+        TextBlock _youtubeWsHint;
         TextBox _gameTcpPorts, _gameUdpPorts;
         bool _syncing;
         Border _restartBar;
@@ -40,6 +41,7 @@ namespace ZapretStudio
         {
             _win = win;
             BuildGame();
+            BuildYoutubeWs();
             BuildIpset();
             BuildListEditor();
             BuildRestartBar();
@@ -268,6 +270,37 @@ namespace ZapretStudio
             }
 
             Body.Children.Add(UI.Card(portsCard, new Thickness(16, 14, 16, 14)));
+        }
+
+        void BuildYoutubeWs()
+        {
+            Body.Children.Add(SectionLabel(Loc.T("filters.sec.ytws")));
+            _youtubeWsMode = Combo(225);
+            _youtubeWsMode.Items.Add(Loc.T("filters.ytws.disorder"));
+            _youtubeWsMode.Items.Add(Loc.T("filters.ytws.disorder2"));
+            _youtubeWsMode.Items.Add(Loc.T("filters.ytws.fake"));
+            _youtubeWsMode.Items.Add(Loc.T("filters.ytws.off"));
+            _youtubeWsMode.SelectionChanged += (s, e) =>
+            {
+                if (_syncing) return;
+                Core.YoutubeWsMode = _youtubeWsMode.SelectedIndex == 1 ? "ws-disorder2"
+                    : _youtubeWsMode.SelectedIndex == 2 ? "ws-fake"
+                    : _youtubeWsMode.SelectedIndex == 3 ? "disabled" : "ws-disorder";
+                MarkDirty();
+            };
+            Body.Children.Add(Row(Loc.T("filters.ytws"), Loc.T("filters.ytws.desc"), _youtubeWsMode));
+            _youtubeWsHint = new TextBlock
+            {
+                Text = Loc.T("filters.ytws.locked"),
+                Foreground = Theme.BrWarn,
+                FontSize = Theme.FsSmall,
+                FontFamily = Theme.UiFont,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+                Visibility = Visibility.Collapsed
+            };
+            Body.Children.Add(_youtubeWsHint);
         }
 
         void BuildIpset()
@@ -773,6 +806,15 @@ namespace ZapretStudio
                 _gameMode.SelectedIndex = Core.GameMode == "all" ? 1 : Core.GameMode == "tcp" ? 2 : Core.GameMode == "udp" ? 3 : 0;
                 if (_gameTcpPorts != null) _gameTcpPorts.Text = Core.GameFilterTcpPorts;
                 if (_gameUdpPorts != null) _gameUdpPorts.Text = Core.GameFilterUdpPorts;
+                bool ytSup = Core.SupportsYoutubeWs();
+                if (_youtubeWsMode != null)
+                {
+                    string ym = Core.YoutubeWsMode;
+                    _youtubeWsMode.SelectedIndex = ym == "ws-disorder2" ? 1 : ym == "ws-fake" ? 2 : ym == "disabled" ? 3 : 0;
+                    _youtubeWsMode.IsEnabled = ytSup;
+                }
+                if (_youtubeWsHint != null)
+                    _youtubeWsHint.Visibility = ytSup ? Visibility.Collapsed : Visibility.Visible;
                 string ipset = Core.IpsetStatus();
                 _ipsetMode.SelectedIndex = ipset == "none" ? 1 : ipset == "any" ? 2 : 0;
             }

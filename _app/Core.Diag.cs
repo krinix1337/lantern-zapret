@@ -1049,7 +1049,7 @@ namespace ZapretStudio
             // проверяется по digest GitHub при скачивании. Отсутствие манифеста —
             // не повреждение; ниже всё равно проверяются обязательные файлы bin/.
             // Сам манифест, если он когда-нибудь появится в поставке, сверяется выше.
-            string[] required = expectV2
+            var reqList = new List<string>(expectV2
                 ? new[]
                 {
                     Path.Combine("bin", "winws2.exe"),
@@ -1065,14 +1065,51 @@ namespace ZapretStudio
                     Path.Combine("bin", "winws.exe"),
                     Path.Combine("bin", "WinDivert64.sys"),
                     Path.Combine("bin", "WinDivert.dll")
-                };
-            foreach (string rel in required)
+                });
+            if (expectV2)
+            {
+                bool needQuicUp, needWssize;
+                DetectOptionalLuaRequirements(root, out needQuicUp, out needWssize);
+                if (needQuicUp) reqList.Add(Path.Combine("lua", "quic-upgrade.lua"));
+                if (needWssize)
+                {
+                    reqList.Add(Path.Combine("lua", "wssize-compensate.lua"));
+                    reqList.Add(Path.Combine("lua", "wssize-retry.lua"));
+                }
+            }
+            foreach (string rel in reqList)
             {
                 if (checkedPaths.Contains(rel)) continue;
                 if (File.Exists(Path.Combine(root, rel))) continue;
                 issues.Add(string.Format(Loc.T("updates.integrity.missingFile"), rel.Replace(Path.DirectorySeparatorChar, '/')));
             }
             return issues;
+        }
+
+        static void DetectOptionalLuaRequirements(string root, out bool needQuicUp, out bool needWssize)
+        {
+            needQuicUp = false;
+            needWssize = false;
+            try
+            {
+                string svc = Path.Combine(root, "service.bat");
+                if (File.Exists(svc))
+                {
+                    string stxt = File.ReadAllText(svc);
+                    if (stxt.IndexOf("wssize-compensate.lua", StringComparison.OrdinalIgnoreCase) >= 0)
+                        needWssize = true;
+                }
+                foreach (string bat in Directory.GetFiles(root, "general*.bat"))
+                {
+                    string txt = File.ReadAllText(bat);
+                    if (txt.IndexOf("quic-upgrade.lua", StringComparison.OrdinalIgnoreCase) >= 0)
+                        needQuicUp = true;
+                    if (txt.IndexOf("%YoutubeWS", StringComparison.OrdinalIgnoreCase) >= 0)
+                        needWssize = true;
+                    if (needQuicUp && needWssize) break;
+                }
+            }
+            catch { }
         }
 
         static bool ManifestMentionsWinws2(string[] lines)
