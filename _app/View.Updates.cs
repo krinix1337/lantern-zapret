@@ -180,11 +180,11 @@ namespace ZapretStudio
         void BuildCards()
         {
             Body.Children.Add(BuildChannelCard());
-            Body.Children.Add(new Border { Height = 12 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
             Body.Children.Add(BuildZapretCard());
-            Body.Children.Add(new Border { Height = 12 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
             Body.Children.Add(BuildTgProxyCard());
-            Body.Children.Add(new Border { Height = 12 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
             Body.Children.Add(BuildAppCard());
         }
 
@@ -568,8 +568,8 @@ namespace ZapretStudio
                 Child = head,
                 BorderBrush = Theme.BrStrokeSoft,
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(0, 0, 0, 10),
-                Margin = new Thickness(0, 0, 0, 12)
+                Padding = new Thickness(0, 0, 0, 8),
+                Margin = new Thickness(0, 0, 0, Theme.Dense(8))
             };
         }
 
@@ -1013,7 +1013,7 @@ namespace ZapretStudio
             if (Core.ZapretPrereleaseChannel) return false;
             if (string.IsNullOrEmpty(latest) || string.IsNullOrEmpty(local)) return false;
             bool localIsPre = Endpoints.IsPrereleaseTag(local)
-                || (updateButton == _zapUpdateBtn && SettingsPage.CompareVersions(latest, "2.0.0") < 0 && Core.IsZapret2);
+                || (updateButton == _zapUpdateBtn && SettingsPage.CompareVersions(latest, "2.0.0") < 0 && SettingsPage.CompareVersions(local, "2.0.0") >= 0);
             return localIsPre && !Endpoints.IsPrereleaseTag(latest) && SettingsPage.CompareVersions(latest, local) <= 0;
         }
 

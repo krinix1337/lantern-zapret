@@ -231,6 +231,7 @@ namespace ZapretStudio
                 }
                 _pages.Clear();
                 _navButtons.Clear();
+                _busyNavKeys.Clear();
                 _activeNavKey = null;
                 _overview = null;
                 CloseFlavorPopup();
@@ -465,6 +466,8 @@ namespace ZapretStudio
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
 
+        bool _chromeInstalled;
+
         void ApplyRoundedCorners()
         {
             try
@@ -481,16 +484,30 @@ namespace ZapretStudio
         void BuildChrome()
         {
             FontFamily = Theme.UiFont;
-            // Кастомная рамка окна
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.CanResize;
             double topH = Theme.S(48);
-            var chrome = new System.Windows.Shell.WindowChrome
+            // Кастомная рамка окна ставится один раз: повторное пересоздание
+            // WindowChrome/WindowStyle на каждой смене темы дёргало WM_STYLECHANGED.
+            // WindowStyle.None + GlassFrameThickness = 0 исключает дублирование кнопок,
+            // обрезку при ресайзе и дублирование нижней полосы окна.
+            if (!_chromeInstalled)
             {
-                CaptionHeight = topH, ResizeBorderThickness = new Thickness(6),
-                CornerRadius = new CornerRadius(0), GlassFrameThickness = new Thickness(0)
-            };
-            System.Windows.Shell.WindowChrome.SetWindowChrome(this, chrome);
+                WindowStyle = WindowStyle.None;
+                ResizeMode = ResizeMode.CanResize;
+                var chrome = new System.Windows.Shell.WindowChrome
+                {
+                    CaptionHeight = topH,
+                    ResizeBorderThickness = new Thickness(6),
+                    CornerRadius = new CornerRadius(0),
+                    GlassFrameThickness = new Thickness(0)
+                };
+                System.Windows.Shell.WindowChrome.SetWindowChrome(this, chrome);
+                _chromeInstalled = true;
+            }
+            else
+            {
+                var existing = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+                if (existing != null) existing.CaptionHeight = topH;
+            }
 
             Background = Theme.BrBgBase;
 
@@ -586,7 +603,7 @@ namespace ZapretStudio
 
         Border BuildTopbar()
         {
-            var g = new Grid { Background = Theme.BrBgBase };
+            var g = new Grid { Background = Brushes.Transparent };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 0: brand
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 1: _topStatusPill
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 2: _topAdminPill
@@ -1092,7 +1109,8 @@ namespace ZapretStudio
         Button _collapseBtn;
         bool _collapsed;
         int _sidebarAnimationId;
-        const double SideWide = 260, SideNarrow = 64;
+        // 57 = 1 (правая рамка) + 2 * (8 Margin + 1 Border + 10 Padding) + 18 Icon -> центр иконки ровно 28 px в обоих состояниях.
+        const double SideWide = 260, SideNarrow = 57;
 
         Border BuildSidebar()
         {
@@ -1117,17 +1135,18 @@ namespace ZapretStudio
 
             // Внутренние отступы подобраны под широкие шрифты (Unbounded):
             // подпись «Проверка соединения» должна влезать в сайдбар без обрезки.
-            var navHost = new Grid { Margin = _collapsed ? new Thickness(4, 6, 4, 0) : new Thickness(8, 6, 8, 0) };
+            // Геометрия navHost/_navPill/кнопок одинакова в развёрнутом и свёрнутом виде —
+            // тогда при сворачивании иконки не сдвигаются ни на пиксель.
+            var navHost = new Grid { Margin = new Thickness(8, 6, 8, 0) };
             _navHost = navHost;
             _navPill = new Border
             {
-                Background = Theme.BrAccent,
+                Background = Theme.BrNavPillBg,
                 CornerRadius = Theme.R8,
                 BorderThickness = new Thickness(1),
-                BorderBrush = (Theme.Mode == ThemeMode.System24) ? Theme.BrAccent : Brushes.Transparent,
+                BorderBrush = Theme.BrNavPillBorder,
                 Height = Theme.Dense(38),
-                HorizontalAlignment = _collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch,
-                Width = _collapsed ? 44 : double.NaN,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Top,
                 IsHitTestVisible = false
             };
@@ -1144,20 +1163,20 @@ namespace ZapretStudio
             Grid.SetRow(sv, 0); outer.Children.Add(sv);
 
             // низ: кнопка сворачивания + плеер + версия, github, обновление
-            var bottomWrap = new StackPanel { Margin = new Thickness(10, 4, 10, 6) };
+            var bottomWrap = new StackPanel { Margin = new Thickness(8, 4, 8, 6) };
 
             _collapseBtn = new Button { Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 4),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             Ctl.StripChrome(_collapseBtn);
-            _collapseBd = new Border { CornerRadius = Theme.R10, Padding = new Thickness(12, 7, 12, 7),
+            _collapseBd = new Border { CornerRadius = Theme.R10, Padding = new Thickness(10, Theme.Dense(7), 10, Theme.Dense(7)),
                 Background = Brushes.Transparent, BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent };
-            var cbSp = new StackPanel { Orientation = Orientation.Horizontal };
+            var cbSp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
             _collapseSp = cbSp;
             _collapseIcon = UI.Icon(Icons.Menu, 18, Theme.BrMuted, 1.8);
             _collapseIcon.VerticalAlignment = VerticalAlignment.Center;
             cbSp.Children.Add(_collapseIcon);
             _collapseLabel = new TextBlock { Text = Loc.T("mw.collapse"), Foreground = Theme.BrMuted, FontSize = Theme.FsSmall,
-                FontFamily = Theme.UiFont, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0),
+                FontFamily = Theme.UiFont, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center };
             _navLabels.Add(_collapseLabel);
             cbSp.Children.Add(_collapseLabel);
@@ -1216,7 +1235,7 @@ namespace ZapretStudio
             Ctl.AutomationSetName(_collapseBtn, Loc.T("mw.collapse"));
             bottomWrap.Children.Add(_collapseBtn);
 
-            _bottomBox = new StackPanel { Margin = new Thickness(2, 0, 2, 0) };
+            _bottomBox = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
             var line = new Border { Height = 1, Background = Theme.BrStroke, Margin = new Thickness(0, 0, 0, 4) };
             _bottomBox.Children.Add(line);
             _updateLine = new TextBlock { Foreground = Theme.BrFaint,
@@ -1319,22 +1338,10 @@ namespace ZapretStudio
                 foreach (var kv in _navButtons)
                 {
                     var arr = (object[])kv.Value.Tag;
-                    var bd = (Border)arr[0]; var sp = (StackPanel)arr[3];
+                    var sp = (StackPanel)arr[3];
                     var tx = sp.RenderTransform as TranslateTransform;
                     if (tx != null) { tx.BeginAnimation(TranslateTransform.XProperty, null); tx.X = 0; }
-                    bd.Padding = _collapsed ? new Thickness(0, 8, 0, 8) : new Thickness(10, 8, 10, 8);
-                    sp.HorizontalAlignment = _collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                    kv.Value.Width = _collapsed ? 44 : double.NaN;
-                    kv.Value.HorizontalAlignment = _collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
                 }
-                if (_navPill != null)
-                {
-                    _navPill.Width = _collapsed ? 44 : double.NaN;
-                    _navPill.HorizontalAlignment = _collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-                }
-                if (_navHost != null) _navHost.Margin = _collapsed ? new Thickness(4, 6, 4, 0) : new Thickness(8, 6, 8, 0);
-                if (_collapseSp != null) _collapseSp.HorizontalAlignment = _collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                if (_collapseBd != null) _collapseBd.Padding = _collapsed ? new Thickness(0, 7, 0, 7) : new Thickness(12, 7, 12, 7);
 
                 if (_bottomBoxContainer != null)
                 {
@@ -1346,6 +1353,7 @@ namespace ZapretStudio
                     _bottomBox.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
                     _bottomBox.Opacity = _collapsed ? 0 : 1;
                 }
+                PaintNav();
                 return;
             }
 
@@ -1387,49 +1395,21 @@ namespace ZapretStudio
                     foreach (var kv in _navButtons)
                     {
                         var arr = (object[])kv.Value.Tag;
-                        var bd = (Border)arr[0]; var sp = (StackPanel)arr[3];
+                        var sp = (StackPanel)arr[3];
                         var tx = sp.RenderTransform as TranslateTransform;
                         if (tx != null) { tx.BeginAnimation(TranslateTransform.XProperty, null); tx.X = 0; }
-                        bd.Padding = Theme.Dense(new Thickness(0, 8, 0, 8));
-                        sp.HorizontalAlignment = HorizontalAlignment.Center;
-                        kv.Value.Width = 44;
-                        kv.Value.HorizontalAlignment = HorizontalAlignment.Center;
                     }
-                    if (_navPill != null)
-                    {
-                        _navPill.Width = 44;
-                        _navPill.HorizontalAlignment = HorizontalAlignment.Center;
-                    }
-                    if (_navHost != null) _navHost.Margin = new Thickness(4, 6, 4, 0);
-                    if (_collapseSp != null) _collapseSp.HorizontalAlignment = HorizontalAlignment.Center;
-                    if (_collapseBd != null) _collapseBd.Padding = new Thickness(0, 7, 0, 7);
                     // В сложенном виде нижний блок полностью снят с раскладки:
                     // иначе его тексты остаются Visible и аудит видит их обрезанными.
                     if (_bottomBox != null) _bottomBox.Visibility = Visibility.Collapsed;
+                    PaintNav();
                 };
                 _sidebar.BeginAnimation(FrameworkElement.WidthProperty, widthAnim);
             }
             else
             {
-                // Разворачивание: возвращаем разметку и плавно расширяем + увеличиваем высоту нижнего блока
-                foreach (var kv in _navButtons)
-                {
-                    var arr = (object[])kv.Value.Tag;
-                    var bd = (Border)arr[0]; var sp = (StackPanel)arr[3];
-                    bd.Padding = Theme.Dense(new Thickness(10, 8, 10, 8));
-                    sp.HorizontalAlignment = HorizontalAlignment.Left;
-                    kv.Value.Width = double.NaN;
-                    kv.Value.HorizontalAlignment = HorizontalAlignment.Stretch;
-                }
-                if (_navPill != null)
-                {
-                    _navPill.Width = double.NaN;
-                    _navPill.HorizontalAlignment = HorizontalAlignment.Stretch;
-                }
-                if (_navHost != null) _navHost.Margin = new Thickness(8, 6, 8, 0);
-                if (_collapseSp != null) _collapseSp.HorizontalAlignment = HorizontalAlignment.Left;
-                if (_collapseBd != null) _collapseBd.Padding = new Thickness(12, 7, 12, 7);
-
+                // Разворачивание: плавно расширяем и показываем подписи без скачков иконок.
+                PaintNav();
                 if (_bottomBoxContainer != null)
                 {
                     if (_bottomBox != null) _bottomBox.Visibility = Visibility.Visible;
@@ -1547,13 +1527,22 @@ namespace ZapretStudio
             RefreshSidebarVersions();
         }
 
+        readonly HashSet<string> _busyNavKeys = new HashSet<string>();
+
+        public void SetNavBusy(string key, bool busy)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            bool changed = busy ? _busyNavKeys.Add(key) : _busyNavKeys.Remove(key);
+            if (changed) PaintNav();
+        }
+
         Button NavItem(string key, string icon, string label)
         {
             var b = new Button { Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 3), HorizontalContentAlignment = HorizontalAlignment.Stretch };
             Ctl.StripChrome(b);
-            var bd = new Border { CornerRadius = Theme.R8, Padding = Theme.Dense(new Thickness(10, 8, 10, 8)),
+            var bd = new Border { CornerRadius = Theme.R8, Padding = new Thickness(10, Theme.Dense(8), 10, Theme.Dense(8)),
                 Background = Brushes.Transparent, BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent };
-            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
             var navTx = new TranslateTransform(0, 0);
             sp.RenderTransform = navTx;
             var ic = UI.Icon(icon, 18, Theme.BrMuted, 1.8);
@@ -1648,9 +1637,12 @@ namespace ZapretStudio
                         else bd.BorderBrush = Brushes.Transparent;
                     }
                     else bd.BorderBrush = Brushes.Transparent;
-                    if (ic.Stroke != null) ic.Stroke = Theme.BrMuted;
-                    if (ic.Fill != null && ic.Fill != Brushes.Transparent) ic.Fill = Theme.BrMuted;
-                    tb.Foreground = Theme.BrMuted;
+                    bool isBusy = _busyNavKeys.Contains(key);
+                    Brush restIc = isBusy ? Theme.BrAccent : Theme.BrMuted;
+                    Brush restFg = isBusy ? Theme.BrText : Theme.BrMuted;
+                    if (ic.Stroke != null) ic.Stroke = restIc;
+                    if (ic.Fill != null && ic.Fill != Brushes.Transparent) ic.Fill = restIc;
+                    tb.Foreground = restFg;
                 }
             };
             b.GotKeyboardFocus += (s, e) =>
@@ -1667,10 +1659,11 @@ namespace ZapretStudio
                 bd.BorderThickness = new Thickness(1);
                 if (_current != key)
                 {
+                    bool isBusy = _busyNavKeys.Contains(key);
                     bd.BorderBrush = Brushes.Transparent;
                     bd.Background = Brushes.Transparent;
-                    tb.Foreground = Theme.BrMuted;
-                    if (ic.Stroke != null) ic.Stroke = Theme.BrMuted;
+                    tb.Foreground = isBusy ? Theme.BrText : Theme.BrMuted;
+                    if (ic.Stroke != null) ic.Stroke = isBusy ? Theme.BrAccent : Theme.BrMuted;
                 }
                 else
                 {
@@ -1705,14 +1698,35 @@ namespace ZapretStudio
                 var ic = (System.Windows.Shapes.Path)arr[1];
                 var tb = (TextBlock)arr[2];
                 bool on = kv.Key == _current;
+                bool busy = _busyNavKeys.Contains(kv.Key);
                 bd.Background = Brushes.Transparent;
                 bd.BorderThickness = new Thickness(1);
                 bd.BorderBrush = (on && Theme.Mode == ThemeMode.System24) ? Theme.BrAccent : Brushes.Transparent;
-                Brush fg = on ? Theme.BrOnAccent : Theme.BrMuted;
-                if (ic.Stroke != null) ic.Stroke = fg;
-                if (ic.Fill != null && ic.Fill != Brushes.Transparent) ic.Fill = fg;
+                Brush fg = on ? Theme.BrNavActiveFg : (busy ? Theme.BrText : Theme.BrMuted);
+                Brush icFg = on ? Theme.BrNavActiveIcon : (busy ? Theme.BrAccent : Theme.BrMuted);
+                if (ic.Stroke != null) ic.Stroke = icFg;
+                if (ic.Fill != null && ic.Fill != Brushes.Transparent) ic.Fill = icFg;
                 tb.Foreground = fg;
+                if (busy && Theme.AnimationsEnabled)
+                {
+                    var pulse = new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(750))
+                    {
+                        AutoReverse = true,
+                        RepeatBehavior = RepeatBehavior.Forever
+                    };
+                    ic.BeginAnimation(UIElement.OpacityProperty, pulse);
+                }
+                else
+                {
+                    ic.BeginAnimation(UIElement.OpacityProperty, null);
+                    ic.Opacity = 1.0;
+                }
                 bd.InvalidateVisual();
+            }
+            if (_navPill != null)
+            {
+                _navPill.Background = Theme.BrNavPillBg;
+                _navPill.BorderBrush = Theme.BrNavPillBorder;
             }
 
             if (_navPill != null && targetBtn != null && _navPillTx != null && _navPanel != null)
@@ -1801,18 +1815,9 @@ namespace ZapretStudio
             }
             PaintNav();
             if (_navPanel != null) _navPanel.UpdateLayout();
-            // Появление экрана (Fade + Slide). UiAnim сам раскладывает страницу до
-            // старта часов, иначе тяжёлая вёрстка съедает первые кадры и переход
-            // выглядит мгновенным.
-            if (!isUiSwitch) UiAnim.Appear(p, 10, 220, 260);
+            // Мягкое появление без провала в пустой экран и без GC.Collect на каждом клике.
+            if (!isUiSwitch) UiAnim.Appear(p, Theme.Mode == ThemeMode.System24 ? 0 : 6, 120, 140, 0.88);
             else UiAnim.Reset(p);
-            if (!isUiSwitch)
-            {
-                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, (Action)delegate
-                {
-                    GC.Collect(1, GCCollectionMode.Optimized);
-                });
-            }
         }
 
         // ---------- Публичный API для страниц ----------

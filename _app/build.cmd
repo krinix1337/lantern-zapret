@@ -10,7 +10,7 @@ set WPFREFS=-reference:"%FW%\WPF\PresentationFramework.dll" -reference:"%FW%\WPF
 set SRCS=AssemblyInfo.cs Theme.cs Loc.cs Core.cs Core.Endpoints.cs Core.Strategies.cs Core.Process.cs Core.Net.cs Core.Presets.cs Core.Diag.cs Core.Config.cs Core.Download.cs Core.Fonts.cs Core.TgProxy.cs Core.Watchdog.cs Core.Doh.cs Core.Traffic.cs Core.Lists.cs View.Common.cs View.TrayWidget.cs View.Overview.cs View.Strategies.cs View.Check.cs View.Service.cs View.Filters.cs View.Log.cs View.Settings.cs View.Updates.cs View.About.cs View.Download.cs MainWindow.cs App.cs
 rem -codepage:65001 обязателен: исходники в UTF-8 без BOM, без флага csc
 rem читает их в системной ANSI-кодировке и портит кириллицу в строках.
-"%CSC%" -nologo -codepage:65001 -target:winexe -out:"Lantern.exe" -win32manifest:app.manifest %WPFREFS% @refs.rsp %SRCS%
+"%CSC%" -nologo -codepage:65001 -optimize+ -debug- -highentropyva+ -target:winexe -out:"Lantern.exe" -win32manifest:app.manifest %WPFREFS% @refs.rsp %SRCS%
 if errorlevel 1 ( echo BUILD FAILED & exit /b 1 )
 rem Lantern.iss берёт исходник из корня (SrcDir = ..). Если копия не
 rem прошла (файл запущен/залочен), установщик упакует предыдущую версию.

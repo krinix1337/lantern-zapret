@@ -125,7 +125,7 @@ namespace ZapretStudio
             // CellRow, а не две Star-колонки: на 820 px карточка сужалась до
             // 191 px, и кнопки «Запустить/Перезапустить» с широким шрифтом
             // вылезали за её край. При нехватке места карточки идут одна под другой.
-            var g = new CellRow { MinCell = 320, Gap = 16, EvenRows = false, Margin = new Thickness(0, 0, 0, 14) };
+            var g = new CellRow { MinCell = 320, Gap = 10, EvenRows = false, Margin = new Thickness(0, 0, 0, Theme.Dense(8)) };
             g.Children.Add(BuildZapretCard());
             g.Children.Add(BuildTgCard());
             Body.Children.Add(g);
@@ -203,7 +203,7 @@ namespace ZapretStudio
             var headLeft = new Grid();
             headLeft.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             headLeft.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var tgIcon = UI.Icon(Icons.Telegram, 18, Theme.BrAccent, 1.8);
+            var tgIcon = UI.Icon(Icons.Telegram, 18, Theme.BrMuted, 1.8);
             tgIcon.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(tgIcon, 0); headLeft.Children.Add(tgIcon);
             var ht = UI.T(Loc.T("ov.sec.tg"), Theme.FsSmall, Theme.BrFaint, FontWeights.SemiBold);
@@ -240,7 +240,7 @@ namespace ZapretStudio
             Grid.SetRow(_tgStatusSub, 2); g.Children.Add(_tgStatusSub);
 
             var btnRow = new ActionRow();
-            _tgBtn = Ctl.Button(Loc.T("common.start"), Icons.Play, 0);
+            _tgBtn = Ctl.Button(Loc.T("common.start"), Icons.Play, 4);
             _tgBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             _tgBtn.Height = Theme.S(40);
             _tgBtn.Click += (s, e) => TgToggle();
@@ -259,22 +259,27 @@ namespace ZapretStudio
 
         void BuildMeta()
         {
-            var g = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            for (int i = 0; i < 3; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var c0 = MetaCard(Loc.T("ov.meta.strat"), out _stratName);
-            var c1 = MetaCard(Loc.T("ov.meta.mode"), out _modeVal);
-            var c2 = MetaCard(Loc.T("ov.meta.uptime"), out _uptimeVal);
-            c0.Margin = new Thickness(0, 0, 6, 0);
-            c1.Margin = new Thickness(6, 0, 6, 0);
-            c2.Margin = new Thickness(6, 0, 0, 0);
-            Grid.SetColumn(c0, 0); Grid.SetColumn(c1, 1); Grid.SetColumn(c2, 2);
-            g.Children.Add(c0); g.Children.Add(c1); g.Children.Add(c2);
-            Body.Children.Add(g);
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            AddStripCell(g, 0, Loc.T("ov.meta.strat"), out _stratName, false);
+            AddStripCell(g, 1, Loc.T("ov.meta.mode"), out _modeVal, false);
+            AddStripCell(g, 2, Loc.T("ov.meta.uptime"), out _uptimeVal, true);
+            var card = UI.Card(g, new Thickness(0, 14, 0, 14));
+            card.Margin = new Thickness(0, 0, 0, 4);
+            Body.Children.Add(card);
         }
 
-        Border MetaCard(string label, out TextBlock val)
+        void AddStripCell(Grid parent, int col, string label, out TextBlock val, bool last)
         {
-            var sp = new StackPanel();
+            var cell = new Border
+            {
+                Padding = Theme.Dense(new Thickness(18, 0, 18, 0)),
+                BorderBrush = Theme.BrStrokeSoft,
+                BorderThickness = new Thickness(0, 0, last ? 0 : 1, 0)
+            };
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             sp.Children.Add(new TextBlock
             {
                 Text = label.ToUpperInvariant(),
@@ -282,33 +287,30 @@ namespace ZapretStudio
                 FontSize = Theme.FsTiny,
                 FontFamily = Theme.UiFont,
                 FontWeight = FontWeights.SemiBold,
-                // Заглавные подписи карточек («ВСЕГО ЗАГРУЖЕНО») на узком окне
-                // вылезают за край карточки — переносим, а не обрезаем.
                 TextWrapping = TextWrapping.Wrap
             });
             val = UI.T("—", Theme.FsH2, Theme.BrText, FontWeights.SemiBold);
-            val.Margin = new Thickness(0, 6, 0, 0);
+            val.Margin = new Thickness(0, 5, 0, 0);
             val.TextTrimming = TextTrimming.CharacterEllipsis;
             sp.Children.Add(val);
-            return UI.Card(sp, new Thickness(16, 14, 16, 14));
+            cell.Child = sp;
+            Grid.SetColumn(cell, col);
+            parent.Children.Add(cell);
         }
 
         void BuildTraffic()
         {
             Body.Children.Add(SectionLabel(Loc.T("ov.sec.traffic")));
-            var g = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            for (int i = 0; i < 4; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var c0 = MetaCard(Loc.T("ov.traffic.down"), out _trafficDown);
-            var c1 = MetaCard(Loc.T("ov.traffic.up"), out _trafficUp);
-            var c2 = MetaCard(Loc.T("ov.traffic.totalDown"), out _trafficTotalDown);
-            var c3 = MetaCard(Loc.T("ov.traffic.totalUp"), out _trafficTotalUp);
-            c0.Margin = new Thickness(0, 0, 6, 0);
-            c1.Margin = new Thickness(6, 0, 6, 0);
-            c2.Margin = new Thickness(6, 0, 6, 0);
-            c3.Margin = new Thickness(6, 0, 0, 0);
-            Grid.SetColumn(c0, 0); Grid.SetColumn(c1, 1); Grid.SetColumn(c2, 2); Grid.SetColumn(c3, 3);
-            g.Children.Add(c0); g.Children.Add(c1); g.Children.Add(c2); g.Children.Add(c3);
-            Body.Children.Add(g);
+            var g = new Grid();
+            for (int i = 0; i < 4; i++)
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            AddStripCell(g, 0, Loc.T("ov.traffic.down"), out _trafficDown, false);
+            AddStripCell(g, 1, Loc.T("ov.traffic.up"), out _trafficUp, false);
+            AddStripCell(g, 2, Loc.T("ov.traffic.totalDown"), out _trafficTotalDown, false);
+            AddStripCell(g, 3, Loc.T("ov.traffic.totalUp"), out _trafficTotalUp, true);
+            var card = UI.Card(g, new Thickness(0, 14, 0, 14));
+            card.Margin = new Thickness(0, 0, 0, 4);
+            Body.Children.Add(card);
         }
 
         void BuildCards()
@@ -318,7 +320,7 @@ namespace ZapretStudio
             // окна карточка сужалась до ~158 px и плашка статуса («Готов к
             // запуску», «Не установлена») обрезалась. Теперь при нехватке места
             // строка переносится на два ряда по две карточки.
-            var g = new CellRow { MinCell = 200, Gap = 12 };
+            var g = new CellRow { MinCell = 200, Gap = 8 };
             _cDiscord = MiniCard("Discord", Icons.Discord);
             _cYouTube = MiniCard("YouTube", Icons.YouTube);
             _cDivert = MiniCard("WinDivert", Icons.Shield);
@@ -511,7 +513,7 @@ namespace ZapretStudio
                 _tgStatusTitle.Text = Loc.T("ov.stopped");
                 _tgStatusTitle.Foreground = Theme.BrText;
                 _tgStatusSub.Text = Loc.T("ov.tg.desc");
-                Ctl.SetButton(_tgBtn, Loc.T("common.start"), Icons.Play, 0);
+                Ctl.SetButton(_tgBtn, Loc.T("common.start"), Icons.Play, 4);
                 _tgCard.BorderBrush = Theme.BrStroke;
                 _tgCard.Background = Theme.BrSurface;
             }
@@ -522,7 +524,7 @@ namespace ZapretStudio
                 _tgStatusTitle.Text = Loc.T("ov.zap.notInstalledTitle");
                 _tgStatusTitle.Foreground = Theme.BrWarn;
                 _tgStatusSub.Text = Loc.T("ov.tg.notInstalled");
-                Ctl.SetButton(_tgBtn, Loc.T("tg.download"), Icons.Download, 0);
+                Ctl.SetButton(_tgBtn, Loc.T("tg.download"), Icons.Download, 4);
                 _tgCard.BorderBrush = Theme.BrStroke;
                 _tgCard.Background = Theme.BrSurface;
             }
@@ -552,8 +554,10 @@ namespace ZapretStudio
 
         void BuildRiskNote()
         {
-            var card = NoteCard(Icons.Warn, Theme.BrWarn, Loc.T("ov.risk"), Sev.Warn);
-            card.Margin = new Thickness(0, 18, 0, 0);
+            var card = NoteCard(Icons.Info, Theme.BrWarn, Loc.T("ov.risk"), Sev.Neutral);
+            card.BorderBrush = Theme.BrStrokeSoft;
+            card.Background = Theme.BrSurface;
+            card.Margin = new Thickness(0, Theme.Dense(12), 0, 0);
             Body.Children.Add(card);
         }
 
@@ -686,6 +690,8 @@ namespace ZapretStudio
             var tr = Core.GetTraffic();
             _trafficDown.Text = Core.HumanSpeed(tr.SpeedRecv);
             _trafficUp.Text = Core.HumanSpeed(tr.SpeedSent);
+            _trafficDown.Foreground = running ? Theme.BrText : Theme.BrMuted;
+            _trafficUp.Foreground = running ? Theme.BrText : Theme.BrMuted;
             _trafficTotalDown.Text = Core.HumanSize(tr.TotalRecv);
             _trafficTotalUp.Text = Core.HumanSize(tr.TotalSent);
 

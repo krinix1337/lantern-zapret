@@ -31,7 +31,7 @@
 > - Похожие срабатывания бывают у [zapret](https://github.com/bol-van/zapret), [zapret2](https://github.com/bol-van/zapret2), [WinDivert](https://github.com/basil00/Divert) и [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube), потому что движок и драйвер те же.
 > - [Lantern-Setup.exe (v10.4.2)](https://www.virustotal.com/gui/file/3d65d2ffd67bc9d51d06b0154fd4a7a62f64427aca356bc3f7d759e177329e5c): **12 из 70** — эвристики и ML на неподписанный Inno Setup (`MalwareX-gen`, `Malware.AI`, `ObfuscatedPoly`, `UDS:DangerousObject`, `Artemis`, `Unsafe`); **58 из 70** угроз не находят (в т. ч. Microsoft, BitDefender, ESET, DrWeb). Метка `overlay` — блок установщика в конце `.exe`.
 > - [Lantern.exe (v10.4.2)](https://www.virustotal.com/gui/file/2c9aefd3338593ca09102097e02051e806e7008ca618e0421f27795cdfd5ae83): **18 из 69** (включая Windows Defender `Trojan:Win32/Yomal!rfn`, `Generic.ml`, `ML.Attribute.HighConfidence`, `Malware.AI`, `Mal/Generic-S`, `Artemis`) — общие эвристики на неподписанный .NET-файл с правами администратора; **51 из 69** угроз не находят (в т. ч. Kaspersky, BitDefender, ESET, DrWeb).
-> - Исключение **Windows Defender** не добавляется само: при необходимости оно включается вручную в **Настройках** с подтверждением пути.
+> - Исключение **Windows Defender** приложение не добавляет само: в **Настройках → Антивирус и Защитник Windows** кнопка **«Открыть исключения»** копирует путь к папке и открывает «Безопасность Windows».
 > - Контрольная сумма лежит рядом файлом `Lantern-Setup.exe.sha256` — сверить можно командой `Get-FileHash Lantern-Setup.exe` в PowerShell.
 
 ---

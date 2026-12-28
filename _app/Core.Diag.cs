@@ -267,19 +267,10 @@ namespace ZapretStudio
             d.Add(new DiagItem { Name = Loc.T("diag.n.dohIface"), Sev = dohIface ? Sev.Ok : Sev.Info,
                 Value = dohIface ? Loc.T("diag.v.on") : Loc.T("diag.v.dohHint") });
 
-            // Исключение Windows Defender
-            var defStatus = GetDefenderExclusionStatus();
-            if (!defStatus.HasValue)
-            {
-                d.Add(new DiagItem { Name = Loc.T("settings.sec.antivirus"), Sev = Sev.Ok,
-                    Value = Loc.T("settings.defender.disabled") });
-            }
-            else
-            {
-                bool defEx = defStatus.Value;
-                d.Add(new DiagItem { Name = Loc.T("settings.sec.antivirus"), Sev = defEx ? Sev.Ok : Sev.Warn,
-                    Value = defEx ? Loc.T("settings.defender.inList") : Loc.T("settings.defender.notIn") });
-            }
+            // Служба Windows Defender (исключения приложение не читает и не меняет)
+            bool defRunning = IsDefenderServiceRunning();
+            d.Add(new DiagItem { Name = Loc.T("settings.sec.antivirus"), Sev = defRunning ? Sev.Info : Sev.Ok,
+                Value = defRunning ? Loc.T("settings.defender.manual") : Loc.T("settings.defender.disabled") });
 
             // Путь к папке приложения (кириллица и OneDrive могут ломать драйвер winws)
             string rootPath = Root ?? "";

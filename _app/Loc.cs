@@ -172,6 +172,8 @@ namespace ZapretStudio
             A("check.checkSel",    "Выбранные",         "Selected");
             A("check.checkSelN",   "Проверить выбранные ({0})", "Check selected ({0})");
             A("check.export",      "Экспорт",           "Export");
+            A("check.toast.servicesDone", "Проверка завершена: {0}/{1} доступно", "Check finished: {0}/{1} reachable");
+            A("check.toast.stratsDone",   "Проверка стратегий завершена ({0})", "Strategy check finished ({0})");
             A("check.strat.run",   "Проверить эту стратегию","Test this strategy");
             A("check.strat.hint",  "Каждая стратегия запускается на короткое время, затем проверяется доступность выбранных адресов. Требуются права администратора.", "Each strategy is started briefly, then the chosen hosts are re-checked. Administrator rights required.");
             A("settings.theme",       "Тема оформления", "Theme");
@@ -869,18 +871,15 @@ namespace ZapretStudio
             A("mw.tgVerPlain",   "Версия TG-Proxy: {0}", "TG-Proxy version: {0}");
             A("mw.appShellPlain","Версия оболочки: v{0}", "Shell version: v{0}");
 
-            // Исключения Windows Defender
+            // Исключения Windows Defender (строго вручную в «Безопасности Windows»)
             A("settings.sec.antivirus",  "Антивирус и Защитник Windows", "Antivirus and Windows Defender");
-            A("settings.defender.note",  "Драйвер WinDivert (необходим для работы zapret) часто ошибочно помечается Защитником Windows как RiskTool/HackTool. Добавление папки приложения в исключения гарантирует, что антивирус не заблокирует драйвер и не удалит файлы программы.", "The WinDivert driver (required by zapret) is often falsely flagged by Windows Defender as RiskTool/HackTool. Adding the application folder to exclusions guarantees that antivirus will not block the driver or delete the app.");
-            A("settings.defender.btn",   "Добавить в исключения", "Add exclusion");
-            A("settings.defender.inList","Папка в исключениях", "Folder in exclusions");
-            A("settings.defender.notIn", "Не добавлено в исключения", "Not in exclusions");
+            A("settings.defender.note",  "Драйвер WinDivert и неподписанный Lantern.exe могут помечаться Защитником Windows. Кнопка скопирует путь к папке и откроет «Безопасность Windows». Lantern не читает и не меняет список исключений сам.", "The WinDivert driver and unsigned Lantern.exe may be flagged by Windows Defender. The button copies the folder path and opens Windows Security. Lantern does not read or edit exclusions itself.");
+            A("settings.defender.btn",   "Открыть исключения", "Open exclusions");
+            A("settings.defender.manual","Защитник активен", "Defender active");
             A("settings.defender.disabled", "Отключён / сторонний антивирус", "Disabled / 3rd-party antivirus");
-            A("settings.defender.ok",    "Папка приложения успешно добавлена в исключения Windows Defender!", "Application folder successfully added to Windows Defender exclusions!");
-            A("settings.defender.fail",  "Не удалось добавить в исключения. Убедитесь, что приложение запущено от имени администратора.", "Failed to add to exclusions. Make sure the application is running as administrator.");
-            A("settings.defender.confirm",
-              "Добавить следующую папку в исключения Защитника Windows (Microsoft Defender)?\n\n{0}\n\nЭто нужно, чтобы антивирус не блокировал драйвер WinDivert и движок winws / winws2. Удалить исключение можно в любой момент в параметрах «Безопасность Windows».",
-              "Add the following folder to Windows Defender (Microsoft Defender) exclusions?\n\n{0}\n\nThis prevents the built-in antivirus from blocking the WinDivert driver and winws / winws2 engine. You can remove this exclusion anytime in Windows Security settings.");
+            A("settings.defender.copied","Путь скопирован: {0}. Добавьте папку в «Исключения».", "Path copied: {0}. Add the folder in Exclusions.");
+            A("settings.defender.opened","Открыты параметры «Безопасность Windows».", "Windows Security settings opened.");
+            A("settings.defender.openFail", "Не удалось открыть «Безопасность Windows».", "Failed to open Windows Security.");
 
             // Обновление приложения Lantern
             A("settings.app.installerStarted", "Установщик запущен", "Installer started");

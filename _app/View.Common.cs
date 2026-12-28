@@ -59,7 +59,7 @@ namespace ZapretStudio
             Grid.SetRow(headGrid, 0);
             root.Children.Add(headGrid);
 
-            Body = new StackPanel { Margin = Theme.Dense(new Thickness(28, 12, 28, 28)) };
+            Body = new StackPanel { Margin = Theme.Dense(new Thickness(28, 8, 28, 24)) };
             ScrollHost = new SmoothScrollViewer
             {
                 Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -76,7 +76,7 @@ namespace ZapretStudio
         {
             return new TextBlock { Text = t.ToUpperInvariant(), Foreground = Theme.BrFaint,
                 FontSize = Theme.FsTiny, FontFamily = Theme.UiFont, FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(2, Theme.Dense(18), 0, Theme.Dense(8)) };
+                Margin = new Thickness(2, Theme.Dense(14), 0, Theme.Dense(6)) };
         }
 
         // Карточка-строка: слева заголовок+описание, справа контрол.
@@ -111,7 +111,7 @@ namespace ZapretStudio
             for (int i = 0; i < rows.Length; i++)
             {
                 sp.Children.Add(rows[i]);
-                if (i < rows.Length - 1) sp.Children.Add(new Border { Height = Theme.Dense(10) });
+                if (i < rows.Length - 1) sp.Children.Add(new Border { Height = Theme.Dense(6) });
             }
             return new Border { Child = sp };
         }
@@ -782,17 +782,18 @@ namespace ZapretStudio
     {
         static bool On { get { return Theme.AnimationsEnabled; } }
 
-        public static void Appear(UIElement el, double fromY, int fadeMs, int slideMs)
+        public static void Appear(UIElement el, double fromY, int fadeMs, int slideMs, double fromOpacity = 0.88)
         {
             if (el == null) return;
             if (!On) { Reset(el); return; }
 
-            el.Opacity = 0;
+            // Не гасим страницу в 0 до UpdateLayout: иначе экран пропадает на кадр/долю секунды.
             var tt = new TranslateTransform(0, fromY);
             el.RenderTransform = tt;
             Layout(el);
+            el.Opacity = fromOpacity;
 
-            var fade = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(fadeMs))
+            var fade = new System.Windows.Media.Animation.DoubleAnimation(fromOpacity, 1, TimeSpan.FromMilliseconds(fadeMs))
             {
                 EasingFunction = new System.Windows.Media.Animation.CubicEase
                 { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
@@ -812,7 +813,7 @@ namespace ZapretStudio
         // Выпадающие списки и панели: короткое проявление со сдвигом сверху.
         public static void Popup(FrameworkElement el)
         {
-            Appear(el, -5, 150, 190);
+            Appear(el, -5, 140, 170, 0.0);
         }
 
         public static void Reset(UIElement el)
@@ -969,26 +970,49 @@ namespace ZapretStudio
 
         int _cols = 1;
         double[] _nat;          // естественная ширина элементов без ограничения
+        string[] _natTexts;
+        int _natCount = -1;
+        double _natFontSize = -1;
         // Подписи кнопок ряда по тем же индексам, что и Children (null — не кнопка).
         // Нужны, чтобы померить естественную ширину: с включённым TextWrapping и
         // MaxWidth TextBlock отдаёт ширину ПЕРЕНЕСЁННОЙ строки, и ряд считал
         // элемент уже, чем нужно.
         public System.Collections.Generic.List<TextBlock> Labels;
 
-        // Один замер на весь проход разметки: естественные ширины нужны и в
-        // Measure, и в Arrange, а решение между ними обязано совпасть.
+        bool NatCacheValid(int n)
+        {
+            if (_nat == null || _nat.Length != n || _natCount != n) return false;
+            double fs = Theme.FsBody;
+            if (Math.Abs(_natFontSize - fs) > 0.01) return false;
+            if (Labels == null) return true;
+            if (_natTexts == null || _natTexts.Length != n) return false;
+            for (int i = 0; i < n; i++)
+            {
+                string cur = i < Labels.Count && Labels[i] != null ? Labels[i].Text : null;
+                if (!string.Equals(_natTexts[i], cur, StringComparison.Ordinal)) return false;
+            }
+            return true;
+        }
+
+        // Один замер на весь проход разметки (и кеш между кадрами ресайза):
+        // перемериваем только когда изменились состав ряда или тексты кнопок.
         void MeasureNatural()
         {
             int n = InternalChildren.Count;
+            if (NatCacheValid(n)) return;
             if (_nat == null || _nat.Length != n) _nat = new double[n];
+            if (_natTexts == null || _natTexts.Length != n) _natTexts = new string[n];
+            _natCount = n;
+            _natFontSize = Theme.FsBody;
             for (int i = 0; i < n; i++)
             {
                 var ch = InternalChildren[i];
                 TextBlock lab = (Labels != null && i < Labels.Count) ? Labels[i] : null;
+                _natTexts[i] = lab != null ? lab.Text : null;
                 TextWrapping prevWrap = TextWrapping.NoWrap;
                 double prevMax = double.PositiveInfinity;
                 bool restored = false;
-                if (lab != null)
+                if (lab != null && (lab.TextWrapping != TextWrapping.NoWrap || !double.IsInfinity(lab.MaxWidth)))
                 {
                     prevWrap = lab.TextWrapping;
                     prevMax = lab.MaxWidth;

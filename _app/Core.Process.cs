@@ -126,7 +126,7 @@ namespace ZapretStudio
             return _winwsOperation != 0;
         }
 
-        static string RegKey { get { return @"HKLM\System\CurrentControlSet\Services\zapret"; } }
+        const string RegSubKey = @"System\CurrentControlSet\Services\zapret";
         static string Q(string s) { return "\"" + s + "\""; }
 
         // Экранирование ОДНОГО аргумента командной строки по правилам
@@ -358,7 +358,10 @@ namespace ZapretStudio
                     if (code != 0)
                     {
                         string tail = WinwsLogTail(2);
-                        Say(Sev.Err, "winws exited with code " + code + (string.IsNullOrEmpty(tail) ? "" : ": " + tail.Trim()));
+                        string hint = ExplainWinwsExit(code, tail);
+                        Say(Sev.Err, "winws exited with code " + code
+                            + (string.IsNullOrEmpty(hint) ? "" : " — " + hint)
+                            + (string.IsNullOrEmpty(tail) ? "" : ": " + tail.Trim()));
                     }
                 };
                 // Process.Start успешен даже если winws немедленно завершился
@@ -375,8 +378,13 @@ namespace ZapretStudio
                 }
                 if (exited)
                 {
+                    int ec = 0;
+                    try { ec = p.ExitCode; } catch { }
                     string tail = WinwsLogTail(2);
-                    Say(Sev.Err, "StartWinws: winws exited with code " + p.ExitCode + (string.IsNullOrEmpty(tail) ? "" : ": " + tail.Trim()));
+                    string hint = ExplainWinwsExit(ec, tail);
+                    Say(Sev.Err, "StartWinws: winws exited with code " + ec
+                        + (string.IsNullOrEmpty(hint) ? "" : " — " + hint)
+                        + (string.IsNullOrEmpty(tail) ? "" : ": " + tail.Trim()));
                     p.Dispose();
                     return false;
                 }
@@ -387,6 +395,28 @@ namespace ZapretStudio
                 return true;
             }
             catch (Exception ex) { Say(Sev.Err, "StartWinws: " + ex.Message); return false; }
+        }
+
+        static string ExplainWinwsExit(int exitCode, string tail)
+        {
+            string t = (tail ?? "").ToLowerInvariant();
+            if (!WinDivertFilePresent())
+                return "отсутствует драйвер WinDivert64.sys (возможно, удалён антивирусом)";
+            if (t.Contains("1275"))
+                return "драйвер WinDivert заблокирован политикой Windows (1275 — проверьте «Целостность памяти» / HVCI)";
+            if (t.Contains("577") || t.Contains("signature") || t.Contains("hvci") || t.Contains("code integrity"))
+                return "Windows заблокировала загрузку драйвера WinDivert (проверьте изоляцию ядра или антивирус)";
+            if (t.Contains("access is denied") || t.Contains("отказано в доступе") || t.Contains("error 5"))
+                return "отказано в доступе к драйверу WinDivert (нужны права администратора или исключение антивируса)";
+            if (t.Contains("1060") || t.Contains("1072"))
+                return "служба WinDivert помечена к удалению — перезагрузите ПК";
+            if (t.Contains("already") || t.Contains("in use") || t.Contains("183"))
+                return "фильтр WinDivert уже занят другим процессом — нажмите «Сброс WinDivert» в диагностике";
+            if (t.Contains("unknown option") || t.Contains("unrecognized option") || t.Contains("invalid") || t.Contains("syntax"))
+                return "неверный аргумент в стратегии — проверьте совместимость с текущей версией zapret";
+            if (exitCode == -1073741515 || exitCode == -1073741701)
+                return "не хватает системной библиотеки (DLL) для запуска winws";
+            return "";
         }
 
         public static bool KillWinws()
@@ -493,13 +523,15 @@ namespace ZapretStudio
                     return _serviceStrategyCache;
             }
             string result = null;
-            string o = Capture("reg", "query " + Q(RegKey) + " /v zapret-discord-youtube", 15000);
-            foreach (var line in o.Split('\n'))
+            try
             {
-                var t = line.Trim();
-                int k = t.IndexOf("REG_SZ", StringComparison.OrdinalIgnoreCase);
-                if (k >= 0) { result = t.Substring(k + 6).Trim(); break; }
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(RegSubKey))
+                {
+                    if (key != null)
+                        result = key.GetValue("zapret-discord-youtube") as string;
+                }
             }
+            catch { }
             lock (_serviceStrategyLock)
             {
                 _serviceStrategyCache = result;
@@ -547,25 +579,74 @@ namespace ZapretStudio
             // отметим стратегию в реестре (как в service.bat) — до старта, чтобы
             // метка была и тогда, когда старт придётся повторить вручную
             string name = PrettyName(batFileName);
-            if (!Run("reg", "add " + Q(RegKey) + " /v zapret-discord-youtube /t REG_SZ /d " + Q(name) + " /f", 15000, out err))
-                Say(Sev.Warn, "InstallService: reg add failed (" + (err ?? "?") + ")");
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(RegSubKey))
+                {
+                    if (key == null) throw new Exception("registry key not openable");
+                    key.SetValue("zapret-discord-youtube", name, Microsoft.Win32.RegistryValueKind.String);
+                }
+            }
+            catch (Exception ex) { Say(Sev.Warn, "InstallService: registry write failed (" + Short(ex.Message) + ")"); }
             InvalidateServiceStrategyCache();
-            if (!Run("sc", "start " + ServiceName, 20000, out err))
+            if (!StartService())
             {
                 // Раньше здесь просто возвращали false: служба оставалась
                 // установленной с start= auto и поднималась после перезагрузки
                 // со стратегией, которая только что не запустилась.
-                Say(Sev.Err, "InstallService: sc start failed (" + (err ?? "?") + "), removing service");
+                Say(Sev.Err, "InstallService: service start failed, removing service");
                 Run("sc", "delete " + ServiceName, 15000, out err);
                 InvalidateServiceStrategyCache();
                 return false;
             }
-            StartedAt = DateTime.Now;
             return true;
         }
 
-public static bool StartService() { string err; bool ok = Run("sc", "start " + ServiceName, 20000, out err); if (ok) StartedAt = DateTime.Now; InvalidateServiceStrategyCache(); return ok; }
-        public static bool StopService()  { string err; bool ok = Run("sc", "stop " + ServiceName, 20000, out err); if (ok) StartedAt = null; InvalidateServiceStrategyCache(); return ok; }
+        public static bool StartService()
+        {
+            bool ok = false;
+            try
+            {
+                using (var sc = new System.ServiceProcess.ServiceController(ServiceName))
+                {
+                    if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+                    {
+                        sc.Start();
+                        sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(20));
+                    }
+                    ok = sc.Status == System.ServiceProcess.ServiceControllerStatus.Running;
+                }
+            }
+            catch { ok = false; }
+            if (ok) StartedAt = DateTime.Now;
+            InvalidateServiceStrategyCache();
+            return ok;
+        }
+
+        public static bool StopService()
+        {
+            bool ok = false;
+            try
+            {
+                using (var sc = new System.ServiceProcess.ServiceController(ServiceName))
+                {
+                    if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped &&
+                        sc.Status != System.ServiceProcess.ServiceControllerStatus.StopPending)
+                    {
+                        sc.Stop();
+                    }
+                    if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped)
+                    {
+                        sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20));
+                    }
+                    ok = sc.Status == System.ServiceProcess.ServiceControllerStatus.Stopped;
+                }
+            }
+            catch { ok = false; }
+            if (ok) StartedAt = null;
+            InvalidateServiceStrategyCache();
+            return ok;
+        }
 
         // «sc stop» отвечает сразу, а служба в этот момент ещё STOP_PENDING: winws.exe
         // живёт до завершения. Без ожидания остановка считалась успешной, проверка
@@ -891,78 +972,8 @@ public static bool StartService() { string err; bool ok = Run("sc", "start " + S
             catch { return false; }
         }
 
-        // exe с аргументами — с токеном процесса оболочки (Explorer). Если не
-        // вышло (нет оболочки, нет привилегии), возвращает false, и вызывающий
-        // запускает как раньше.
-        public static bool StartUnelevated(string exe, string args, string workDir)
-        {
-            if (!IsAdmin() || string.IsNullOrEmpty(exe)) return false;
-            IntPtr hProc = IntPtr.Zero, hTok = IntPtr.Zero, hPrimary = IntPtr.Zero;
-            try
-            {
-                IntPtr shell = GetShellWindow();
-                if (shell == IntPtr.Zero) return false;
-                uint pid;
-                GetWindowThreadProcessId(shell, out pid);
-                if (pid == 0) return false;
-                hProc = OpenProcess(0x0400 /*PROCESS_QUERY_INFORMATION*/, false, pid);
-                if (hProc == IntPtr.Zero) return false;
-                if (!OpenProcessToken(hProc, 0x0002 /*TOKEN_DUPLICATE*/, out hTok)) return false;
-                // TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID
-                if (!DuplicateTokenEx(hTok, 0x0008 | 0x0001 | 0x0002 | 0x0080 | 0x0100, IntPtr.Zero, 2 /*SecurityImpersonation*/, 1 /*TokenPrimary*/, out hPrimary))
-                    return false;
-                var si = new STARTUPINFO();
-                si.cb = System.Runtime.InteropServices.Marshal.SizeOf(typeof(STARTUPINFO));
-                PROCESS_INFORMATION pi;
-                string cmd = "\"" + exe + "\"" + (string.IsNullOrEmpty(args) ? "" : " " + args);
-                if (string.IsNullOrEmpty(workDir)) workDir = Path.GetDirectoryName(exe);
-                if (!CreateProcessWithTokenW(hPrimary, 0, null, new System.Text.StringBuilder(cmd), 0, IntPtr.Zero, workDir, ref si, out pi))
-                    return false;
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-                return true;
-            }
-            catch { return false; }
-            finally
-            {
-                if (hPrimary != IntPtr.Zero) CloseHandle(hPrimary);
-                if (hTok != IntPtr.Zero) CloseHandle(hTok);
-                if (hProc != IntPtr.Zero) CloseHandle(hProc);
-            }
-        }
-
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-        struct STARTUPINFO
-        {
-            public int cb;
-            public string lpReserved, lpDesktop, lpTitle;
-            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
-            public short wShowWindow, cbReserved2;
-            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
-        }
-
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        struct PROCESS_INFORMATION
-        {
-            public IntPtr hProcess, hThread;
-            public int dwProcessId, dwThreadId;
-        }
-
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern IntPtr GetShellWindow();
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-        static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-        [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
-        static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-        [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
-        static extern bool DuplicateTokenEx(IntPtr existing, uint access, IntPtr attrs, int impersonationLevel, int tokenType, out IntPtr newToken);
-        [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-        static extern bool CreateProcessWithTokenW(IntPtr token, int logonFlags, string appName, System.Text.StringBuilder cmdLine,
-            int creationFlags, IntPtr env, string currentDir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool CloseHandle(IntPtr h);
 
 // ---- helpers: скрытый запуск (async read + timeout + kill) ----
         static bool Run(string file, string args, int timeoutMs, out string error)
@@ -1159,73 +1170,35 @@ public static bool StartService() { string err; bool ok = Run("sc", "start " + S
             return stopped;
         }
 
-        const string DefenderWmiNamespace = @"\\.\root\Microsoft\Windows\Defender";
-
-        // Добавление папки приложения в исключения Windows Defender через WMI (MSFT_MpPreference) без powershell
-        public static bool AddDefenderExclusion()
+        // Открыть параметры «Безопасность Windows» для ручного добавления исключения (без WMI и правки Defender).
+        public static bool OpenDefenderSettings()
         {
-            string cleanRoot = NormalizeExclusionPath(Root);
-            if (cleanRoot.Length == 0) return false;
             try
             {
-                var scope = new System.Management.ManagementScope(DefenderWmiNamespace);
-                scope.Connect();
-                using (var cls = new System.Management.ManagementClass(scope, new System.Management.ManagementPath("MSFT_MpPreference"), null))
-                using (var inParams = cls.GetMethodParameters("Add"))
-                {
-                    inParams["ExclusionPath"] = new string[] { cleanRoot };
-                    using (var outParams = cls.InvokeMethod("Add", inParams, null))
-                    {
-                        if (outParams == null || outParams["ReturnValue"] == null) return false;
-                        return Convert.ToUInt32(outParams["ReturnValue"]) == 0u;
-                    }
-                }
+                Process.Start(new ProcessStartInfo { FileName = "windowsdefender://threatsettings", UseShellExecute = true });
+                return true;
             }
-            catch { return false; }
-        }
-
-        public static bool IsDefenderExclusionSet()
-        {
-            if (string.IsNullOrEmpty(Root)) return false;
-            try
+            catch
             {
-                var scope = new System.Management.ManagementScope(DefenderWmiNamespace);
-                scope.Connect();
-                var query = new System.Management.ObjectQuery("SELECT ExclusionPath FROM MSFT_MpPreference");
-                using (var searcher = new System.Management.ManagementObjectSearcher(scope, query))
-                using (var results = searcher.Get())
+                try
                 {
-                    foreach (System.Management.ManagementObject obj in results)
-                    {
-                        using (obj)
-                        {
-                            var paths = obj["ExclusionPath"] as string[];
-                            if (IsPathInExclusionList(paths, Root)) return true;
-                        }
-                    }
+                    Process.Start(new ProcessStartInfo { FileName = "windowsdefender://", UseShellExecute = true });
+                    return true;
                 }
-                return false;
+                catch { return false; }
             }
-            catch { return false; }
         }
 
-        // Проверка: работает ли служба Защитника Windows (WinDefend).
+        // Проверка: работает ли служба Защитника Windows (WinDefend) через штатный ServiceController.
         // Если у пользователя установлен сторонний антивирус (Касперский, Dr.Web и т.д.), Защитник отключён.
         public static bool IsDefenderServiceRunning()
         {
             try
             {
-                string o = Capture("sc", "query WinDefend", 4000);
-                return !string.IsNullOrEmpty(o) && o.IndexOf("RUNNING", StringComparison.OrdinalIgnoreCase) >= 0;
+                using (var sc = new System.ServiceProcess.ServiceController("WinDefend"))
+                    return sc.Status == System.ServiceProcess.ServiceControllerStatus.Running;
             }
             catch { return false; }
-        }
-
-        // null = Защитник отключён (сторонний антивирус), true = в исключениях, false = не в исключениях
-        public static bool? GetDefenderExclusionStatus()
-        {
-            if (!IsDefenderServiceRunning()) return null;
-            return IsDefenderExclusionSet();
         }
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
         static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);

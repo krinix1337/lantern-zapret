@@ -50,16 +50,28 @@ namespace ZapretStudio
         Border _tabsHost;       // контейнер для содержимого активной вкладки
         readonly Dictionary<string, Button> _tabButtons = new Dictionary<string, Button>();
 
-        // Общий список конечных точек (для вкладок targets/popular/games)
-        List<Endpoint> _rows = new List<Endpoint>();
-        StackPanel _groups;
-        Button _btnAll, _btnSel, _btnExport;
-        bool _rowsBulkSel;
+        class ListTabState
+        {
+            public string Key;
+            public UIElement View;
+            public List<Endpoint> Rows = new List<Endpoint>();
+            public StackPanel Groups;
+            public Button BtnAll, BtnSel, BtnExport;
+            public bool BulkSel;
+        }
 
-        int SelectedRowCount()
+        readonly Dictionary<string, ListTabState> _listTabs = new Dictionary<string, ListTabState>();
+        UIElement _stratTabView;
+        UIElement _diagTabView;
+        string _runningTab;
+
+        // Активная вкладка с конечными точками (обновляется при ShowTab для FillDemoResults).
+        List<Endpoint> _rows = new List<Endpoint>();
+
+        static int SelectedRowCount(ListTabState st)
         {
             int n = 0;
-            if (_rows != null) foreach (var r in _rows) if (r.Sel != null && r.Sel.IsChecked == true) n++;
+            if (st != null && st.Rows != null) foreach (var r in st.Rows) if (r.Sel != null && r.Sel.IsChecked == true) n++;
             return n;
         }
 
@@ -72,27 +84,37 @@ namespace ZapretStudio
         }
 
         // Подписи кнопок вкладок с адресами: зависят от выбора и от того, идёт ли проверка.
-        void UpdateCheckToolbar()
+        void UpdateCheckToolbar(ListTabState st)
         {
-            if (_btnAll == null || _rows == null) return;
-            bool any = _rows.Count > 0;
-            int sel = SelectedRowCount();
-            if (_running > 0)
-                SetToolbarButton(_btnAll, Loc.T("common.stop"), Icons.Stop, 2);
+            if (st == null || st.BtnAll == null || st.Rows == null) return;
+            bool any = st.Rows.Count > 0;
+            int sel = SelectedRowCount(st);
+            bool anyRunning = _running > 0;
+            bool thisRunning = anyRunning && _runningTab == st.Key;
+            if (thisRunning)
+                SetToolbarButton(st.BtnAll, Loc.T("common.stop"), Icons.Stop, 2);
+            else if (anyRunning)
+                SetToolbarButton(st.BtnAll, Loc.T("common.stop"), Icons.Stop, 2);
             else if (sel > 0)
-                SetToolbarButton(_btnAll, string.Format(Loc.T("check.checkSelN"), sel), Icons.Check, 0);
+                SetToolbarButton(st.BtnAll, string.Format(Loc.T("check.checkSelN"), sel), Icons.Check, 0);
             else
-                SetToolbarButton(_btnAll, Loc.T("check.checkAll"), Icons.Pulse, 0);
-            _btnAll.IsEnabled = _running > 0 || any;
-            if (_btnSel != null)
+                SetToolbarButton(st.BtnAll, Loc.T("check.checkAll"), Icons.Pulse, 0);
+            st.BtnAll.IsEnabled = anyRunning || any;
+            if (st.BtnSel != null)
             {
-                bool all = any && sel == _rows.Count;
-                SetToolbarButton(_btnSel, all ? Loc.T("check.strat.clearSel") : Loc.T("check.strat.selectAll"),
+                bool all = any && sel == st.Rows.Count;
+                SetToolbarButton(st.BtnSel, all ? Loc.T("check.strat.clearSel") : Loc.T("check.strat.selectAll"),
                     all ? Icons.Cross : Icons.Grid, 3);
-                _btnSel.IsEnabled = _running == 0 && any;
+                st.BtnSel.IsEnabled = !anyRunning && any;
             }
-            if (_btnExport != null) _btnExport.IsEnabled = any;
+            if (st.BtnExport != null) st.BtnExport.IsEnabled = any;
         }
+
+        void UpdateAllCheckToolbars()
+        {
+            foreach (var st in _listTabs.Values) UpdateCheckToolbar(st);
+        }
+
         volatile bool _stop;
         int _running;
 
@@ -106,20 +128,27 @@ namespace ZapretStudio
 
         public override void OnShow()
         {
-            if (_running > 0 || _stratBusy) { EnsureStopEnabled(); return; }
-            ShowTab(_tab);
+            if (_tabsHost.Child == null) { ShowTab(_tab); return; }
+            EnsureStopEnabled();
+            PaintTabs();
         }
 
         void EnsureStopEnabled()
         {
-            UpdateCheckToolbar();
+            UpdateAllCheckToolbars();
             UpdateStratToolbar();
+        }
+
+        void SyncSidebarBusy()
+        {
+            _win.SetNavBusy("check", _running > 0 || _stratBusy);
         }
 
         public void CancelAll()
         {
             _stop = true;
             _stratCancel = true;
+            _win.SetNavBusy("check", false);
         }
 
         void BuildTabBar()
@@ -132,7 +161,7 @@ namespace ZapretStudio
                 CornerRadius = Theme.R10,
                 Padding = new Thickness(4),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 0, 16)
+                Margin = new Thickness(0, 0, 0, Theme.Dense(10))
             };
 
             // Полоса табов: табы компактные (по ширине иконки с подписью), но
@@ -194,7 +223,12 @@ namespace ZapretStudio
             // остаётся на округление метрик: в компактном режиме ячейка равна
             // естественной ширине текста, и запас не даёт подписи свернуться в
             // две строки ровно там, где она влезает в одну.
-            b.SizeChanged += (s, e) => { tb.MaxWidth = Math.Max(20, b.ActualWidth - 40); };
+            b.SizeChanged += (s, e) =>
+            {
+                double nw = Math.Floor(Math.Max(20, b.ActualWidth - 40));
+                if (double.IsNaN(tb.MaxWidth) || double.IsInfinity(tb.MaxWidth) || Math.Abs(tb.MaxWidth - nw) >= 1)
+                    tb.MaxWidth = nw;
+            };
             Grid.SetColumn(tb, 1);
             sp.Children.Add(tb);
             bd.Child = sp;
@@ -272,60 +306,100 @@ namespace ZapretStudio
                 var arr = (object[])kv.Value.Tag;
                 var bd = (Border)arr[0]; var ic = (System.Windows.Shapes.Path)arr[1]; var tb = (TextBlock)arr[2];
                 bool on = kv.Key == _tab;
-                bd.Background = on ? Theme.BrAccent : Brushes.Transparent;
+                bool busy = (_running > 0 && kv.Key == _runningTab) || (_stratBusy && kv.Key == "strats");
+                if (on)
+                {
+                    bd.Background = Theme.BrAccent;
+                    bd.BorderBrush = (Theme.Mode == ThemeMode.System24) ? Theme.BrAccent : Brushes.Transparent;
+                    ic.Stroke = Theme.BrOnAccent;
+                    tb.Foreground = Theme.BrOnAccent;
+                }
+                else if (busy)
+                {
+                    bd.Background = Theme.Alpha(Theme.AccentMain, 26);
+                    bd.BorderBrush = Theme.BrAccent;
+                    ic.Stroke = Theme.BrAccent;
+                    tb.Foreground = Theme.BrText;
+                }
+                else
+                {
+                    bd.Background = Brushes.Transparent;
+                    bd.BorderBrush = Brushes.Transparent;
+                    ic.Stroke = Theme.BrMuted;
+                    tb.Foreground = Theme.BrMuted;
+                }
                 bd.BorderThickness = new Thickness(1);
-                bd.BorderBrush = (on && Theme.Mode == ThemeMode.System24) ? Theme.BrAccent : Brushes.Transparent;
-                ic.Stroke = on ? Theme.BrOnAccent : Theme.BrMuted;
-                tb.Foreground = on ? Theme.BrOnAccent : Theme.BrMuted;
             }
         }
 
         internal void ShowTab(string key)
         {
+            if (_tab == key && _tabsHost.Child != null)
+            {
+                PaintTabs();
+                EnsureStopEnabled();
+                return;
+            }
             _tab = key;
             PaintTabs();
             UIElement content;
-            if (key == "strats") content = BuildStratTab();
-            else if (key == "diag") content = BuildDiagTab();
-            else content = BuildListTab(key);
+            if (key == "strats")
+            {
+                if (_stratTabView == null) _stratTabView = BuildStratTab();
+                content = _stratTabView;
+            }
+            else if (key == "diag")
+            {
+                if (_diagTabView == null) _diagTabView = BuildDiagTab();
+                content = _diagTabView;
+            }
+            else
+            {
+                ListTabState st;
+                if (!_listTabs.TryGetValue(key, out st))
+                {
+                    st = BuildListTab(key);
+                    _listTabs[key] = st;
+                }
+                _rows = st.Rows;
+                content = st.View;
+            }
 
             _tabsHost.Child = content;
+            EnsureStopEnabled();
             // В system24 переходы строже — только проявление, без сдвига.
-            UiAnim.Appear(content, Theme.Mode == ThemeMode.System24 ? 0 : 8, 200, 240);
+            UiAnim.Appear(content, Theme.Mode == ThemeMode.System24 ? 0 : 4, 100, 120, 0.88);
         }
 
-        UIElement BuildListTab(string which)
+        ListTabState BuildListTab(string which)
         {
+            var st = new ListTabState { Key = which };
             var panel = new StackPanel();
+            st.View = panel;
 
             // Панель инструментов
-            // Как на вкладке «Стратегии»: «Проверить» берёт отмеченные адреса, а
-            // если ничего не отмечено — все, и во время проверки становится
-            // «Остановить»; «Выбрать все / Снять выбор» — один переключатель.
-            // Раньше было «Проверить все», «Выбранные», «Остановить» и «Экспорт».
-            _btnAll = Ctl.Button(Loc.T("check.checkAll"), Icons.Pulse, 0);
-            _btnAll.Click += (s, e) =>
+            st.BtnAll = Ctl.Button(Loc.T("check.checkAll"), Icons.Pulse, 0);
+            st.BtnAll.Click += (s, e) =>
             {
                 if (_running > 0) { _stop = true; return; }
-                Start(SelectedRowCount() > 0);
+                Start(st, SelectedRowCount(st) > 0);
             };
-            _btnSel = Ctl.Button(Loc.T("check.strat.selectAll"), Icons.Grid, 3);
-            _btnSel.Click += (s, e) =>
+            st.BtnSel = Ctl.Button(Loc.T("check.strat.selectAll"), Icons.Grid, 3);
+            st.BtnSel.Click += (s, e) =>
             {
-                bool all = _rows.Count > 0 && SelectedRowCount() == _rows.Count;
-                _rowsBulkSel = true;
-                try { foreach (var r in _rows) if (r.Sel != null) r.Sel.IsChecked = !all; }
-                finally { _rowsBulkSel = false; }
-                UpdateCheckToolbar();
+                bool all = st.Rows.Count > 0 && SelectedRowCount(st) == st.Rows.Count;
+                st.BulkSel = true;
+                try { foreach (var r in st.Rows) if (r.Sel != null) r.Sel.IsChecked = !all; }
+                finally { st.BulkSel = false; }
+                UpdateCheckToolbar(st);
             };
-            _btnExport = Ctl.Button(Loc.T("check.export"), Icons.Save, 1);
-            _btnExport.Click += (s, e) => Export();
-            panel.Children.Add(Ctl.ButtonRow(_btnAll, _btnSel, _btnExport));
+            st.BtnExport = Ctl.Button(Loc.T("check.export"), Icons.Save, 1);
+            st.BtnExport.Click += (s, e) => Export(st);
+            panel.Children.Add(Ctl.ButtonRow(st.BtnAll, st.BtnSel, st.BtnExport));
 
-            _groups = new StackPanel();
-            panel.Children.Add(_groups);
+            st.Groups = new StackPanel();
+            panel.Children.Add(st.Groups);
 
-            _rows = new List<Endpoint>();
             List<Target> targets;
             if (which == "popular") targets = Core.PopularTargets();
             else if (which == "games") targets = Core.GameTargets();
@@ -333,12 +407,12 @@ namespace ZapretStudio
 
             if (targets.Count == 0)
             {
-                _groups.Children.Add(new TextBlock { Text = Loc.T("net.listEmpty"),
+                st.Groups.Children.Add(new TextBlock { Text = Loc.T("net.listEmpty"),
                     Foreground = Theme.BrMuted, FontSize = Theme.FsBody, FontFamily = Theme.UiFont,
                     TextWrapping = TextWrapping.Wrap });
                 // Проверять и экспортировать нечего — кнопки не должны выглядеть рабочими.
-                UpdateCheckToolbar();
-                return panel;
+                UpdateCheckToolbar(st);
+                return st;
             }
             string curGroup = null;
             StackPanel gp = null;
@@ -347,18 +421,18 @@ namespace ZapretStudio
                 if (t.Group != curGroup)
                 {
                     curGroup = t.Group;
-                    _groups.Children.Add(SectionLabel(curGroup));
+                    st.Groups.Children.Add(SectionLabel(curGroup));
                     gp = new StackPanel();
-                    _groups.Children.Add(gp);
+                    st.Groups.Children.Add(gp);
                 }
                 var row = MakeRow(t);
-                _rows.Add(row);
+                st.Rows.Add(row);
                 gp.Children.Add(row.Card);
-                row.Sel.Checked += (s, e) => { if (!_rowsBulkSel) UpdateCheckToolbar(); };
-                row.Sel.Unchecked += (s, e) => { if (!_rowsBulkSel) UpdateCheckToolbar(); };
+                row.Sel.Checked += (s, e) => { if (!st.BulkSel) UpdateCheckToolbar(st); };
+                row.Sel.Unchecked += (s, e) => { if (!st.BulkSel) UpdateCheckToolbar(st); };
             }
-            UpdateCheckToolbar();
-            return panel;
+            UpdateCheckToolbar(st);
+            return st;
         }
 
         Endpoint MakeRow(Target t)
@@ -414,8 +488,11 @@ namespace ZapretStudio
             mid.SizeChanged += (s, e) =>
             {
                 bool showKind = mid.ActualWidth >= 200;
-                kind.Visibility = showKind ? Visibility.Visible : Visibility.Collapsed;
-                nameTb.MaxWidth = Math.Max(20, mid.ActualWidth - (showKind ? 78 : 0));
+                Visibility vis = showKind ? Visibility.Visible : Visibility.Collapsed;
+                if (kind.Visibility != vis) kind.Visibility = vis;
+                double nw = Math.Floor(Math.Max(20, mid.ActualWidth - (showKind ? 78 : 0)));
+                if (double.IsNaN(nameTb.MaxWidth) || double.IsInfinity(nameTb.MaxWidth) || Math.Abs(nameTb.MaxWidth - nw) >= 1)
+                    nameTb.MaxWidth = nw;
             };
             mid.Children.Add(top);
             mid.Children.Add(new TextBlock { Text = t.Host, Foreground = Theme.BrMuted, FontSize = Theme.FsSmall,
@@ -465,7 +542,7 @@ namespace ZapretStudio
             g.Children.Add(r.StatePill);
 
             r.Card = UI.Card(g, new Thickness(14, 12, 14, 12));
-            r.Card.Margin = new Thickness(0, 0, 0, 8);
+            r.Card.Margin = new Thickness(0, 0, 0, Theme.Dense(6));
             return r;
         }
 
@@ -675,12 +752,12 @@ namespace ZapretStudio
             if (when != null) r.When.Text = when;
         }
 
-        void Start(bool selectedOnly)
+        void Start(ListTabState st, bool selectedOnly)
         {
-            if (_running > 0) return;
+            if (_running > 0 || st == null) return;
             _stop = false;
             var todo = new List<Endpoint>();
-            foreach (var r in _rows)
+            foreach (var r in st.Rows)
                 if (!selectedOnly || r.Sel.IsChecked == true) todo.Add(r);
             if (todo.Count == 0) return;
 
@@ -690,8 +767,11 @@ namespace ZapretStudio
             int[] timeouts = { 3000, 5000, 8000, 10000 };
             int tIdx = Core.GetInt("check_timeout_idx", 1);
             int timeout = (tIdx >= 0 && tIdx < timeouts.Length) ? timeouts[tIdx] : 5000;
+            _runningTab = st.Key;
             _running = todo.Count;
-            UpdateCheckToolbar();
+            UpdateAllCheckToolbars();
+            PaintTabs();
+            SyncSidebarBusy();
             foreach (var r in todo)
             {
                 var row = r;
@@ -738,19 +818,40 @@ namespace ZapretStudio
                 {
                     Dispatcher.Invoke((Action)delegate
                     {
-                        UpdateCheckToolbar();
+                        string finishedTab = _runningTab;
+                        _runningTab = null;
+                        UpdateAllCheckToolbars();
+                        PaintTabs();
+                        SyncSidebarBusy();
                         Core.Info(_stop ? Loc.T("check.run.stopped") : Loc.T("check.run.done"));
+                        if (!_stop && _win.CurrentPageKey != "check" && !string.IsNullOrEmpty(finishedTab))
+                        {
+                            ListTabState st;
+                            if (_listTabs.TryGetValue(finishedTab, out st) && st.Rows != null && st.Rows.Count > 0)
+                            {
+                                int ok = 0, total = 0;
+                                foreach (var r in st.Rows)
+                                {
+                                    string lbl = Pill.GetText(r.StatePill);
+                                    if (lbl == Loc.T("common.waiting") || lbl == Loc.T("net.checking")) continue;
+                                    total++;
+                                    if (lbl == Loc.T("net.reachable")) ok++;
+                                }
+                                if (total > 0)
+                                    _win.ShowToast(string.Format(Loc.T("check.toast.servicesDone"), ok, total), ok == total ? Sev.Ok : Sev.Warn);
+                            }
+                        }
                     });
                 }
                 catch { }
         }
 
-        void Export()
+        void Export(ListTabState st)
         {
             var sb = new System.Text.StringBuilder();
             sb.AppendLine(string.Format(Loc.T("check.export.head"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
             sb.AppendLine();
-            foreach (var r in _rows)
+            foreach (var r in st.Rows)
                 sb.AppendLine(string.Format("{0,-24} {1,-10} {2,-24} {3}",
                     r.T.Name, Pill.GetText(r.StatePill),
                     // В интерфейсе задержка занимает две строки — в отчёте
@@ -780,7 +881,7 @@ namespace ZapretStudio
 
             // Пояснение + предупреждение о правах
             panel.Children.Add(NoteCard(Icons.Info, Theme.BrAccent, Loc.T("check.strat.hint"), Sev.Info));
-            panel.Children.Add(new Border { Height = 12 });
+            panel.Children.Add(new Border { Height = Theme.Dense(6) });
 
             // Панель массовой проверки: выбрать несколько или все стратегии.
             // Тот же ButtonRow, что и вверху страницы: один ряд, равные ячейки,
@@ -931,7 +1032,7 @@ namespace ZapretStudio
             g.Children.Add(rr.Run);
 
             rr.Card = UI.Card(g, new Thickness(14, 12, 14, 12));
-            rr.Card.Margin = new Thickness(0, 0, 0, Theme.Dense(8));
+            rr.Card.Margin = new Thickness(0, 0, 0, Theme.Dense(6));
             rr.Card.Tag = rr;
             _stratRows.Add(rr);
             return rr.Card;
@@ -993,6 +1094,8 @@ namespace ZapretStudio
         {
             _stratBusy = true; _stratCancel = false;
             UpdateStratToolbar();
+            PaintTabs();
+            SyncSidebarBusy();
             foreach (var rr in _stratRows) if (rr.Run != null) rr.Run.IsEnabled = false;
         }
 
@@ -1001,6 +1104,8 @@ namespace ZapretStudio
             if (!_stratBusy) return;
             _stratBusy = false;
             UpdateStratToolbar();
+            PaintTabs();
+            SyncSidebarBusy();
             if (_stratRows != null) foreach (var rr in _stratRows) if (rr != null && rr.Run != null) rr.Run.IsEnabled = true;
         }
 
@@ -1221,6 +1326,8 @@ namespace ZapretStudio
                     {
                         SaveBatchResults(queue);
                         ShowComparison(queue);
+                        if (_win.CurrentPageKey != "check")
+                            _win.ShowToast(string.Format(Loc.T("check.toast.stratsDone"), queue.Count), Sev.Ok);
                     }
                 });
               } catch { }
@@ -1325,7 +1432,7 @@ namespace ZapretStudio
                 _stratList.Children.Remove(_comparisonCard);
 
             _comparisonCard = UI.Card(col, new Thickness(14, 12, 14, 12));
-            _comparisonCard.Margin = new Thickness(0, 0, 0, Theme.Dense(12));
+            _comparisonCard.Margin = new Thickness(0, 0, 0, Theme.Dense(8));
             _stratList.Children.Insert(0, _comparisonCard);
         }
 
@@ -1368,6 +1475,7 @@ namespace ZapretStudio
                     rr.File, ok, total - ok, total));
                 if (total > 0)
                 {
+                    Core.RecordStrategyScore(rr.File, ok, total);
                     double avg = msCount > 0 ? (double)msSum / msCount : double.MaxValue;
                     if (ok > bestOk || (ok == bestOk && avg < bestAvg))
                     {
@@ -1375,6 +1483,7 @@ namespace ZapretStudio
                     }
                 }
             }
+            Core.FlushStrategyScores();
 
             sb.AppendLine("=== ANALYTICS ===");
             foreach (var line in analytics) sb.AppendLine(line);
@@ -1404,11 +1513,14 @@ namespace ZapretStudio
                         (sc.AvgMs > 0 ? ", avg " + Math.Round(sc.AvgMs) + " ms" : ""));
                 analytics.Add(string.Format("{0} : HTTP OK: {1}, ERR: {2}, total: {3}",
                     sc.File, sc.Ok, sc.Total - sc.Ok, sc.Total));
+                if (!sc.Error && !sc.Busy && sc.Total > 0)
+                    Core.RecordStrategyScore(sc.File, sc.Ok, sc.Total);
                 if (!sc.Error && !sc.Busy && (sc.Ok > bestOk || (sc.Ok == bestOk && sc.AvgMs < bestAvg)))
                 {
                     bestOk = sc.Ok; bestAvg = sc.AvgMs; bestFile = sc.File;
                 }
             }
+            Core.FlushStrategyScores();
 
             sb.AppendLine("=== ANALYTICS ===");
             foreach (var line in analytics) sb.AppendLine(line);
@@ -1515,13 +1627,18 @@ namespace ZapretStudio
                         bestSelected = true;
                         bestFile = best.File;
                         _win.SelectStrategy(best.File);
-                        Core.Good(string.Format(Loc.T("check.strat.autoPickDone"), Core.PrettyName(best.File), best.Ok, best.Total));
-                        MessageBox.Show(string.Format(Loc.T("check.strat.autoPickDone"), Core.PrettyName(best.File), best.Ok, best.Total),
+                        string okMsg = string.Format(Loc.T("check.strat.autoPickDone"), Core.PrettyName(best.File), best.Ok, best.Total);
+                        Core.Good(okMsg);
+                        if (_win.CurrentPageKey != "check")
+                            _win.ShowToast(okMsg, Sev.Ok);
+                        MessageBox.Show(okMsg,
                             Loc.T("check.strat.autoPick"), MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                     else
                     {
                         Core.Warn(Loc.T("check.strat.autoPickNone"));
+                        if (_win.CurrentPageKey != "check")
+                            _win.ShowToast(Loc.T("check.strat.autoPickNone"), Sev.Warn);
                         MessageBox.Show(Loc.T("check.strat.autoPickNone"),
                             Loc.T("check.strat.autoPick"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
@@ -1604,13 +1721,13 @@ namespace ZapretStudio
 
             panel.Children.Add(UI.Card(dpiContent, new Thickness(16, 14, 16, 14)));
 
-            panel.Children.Add(new Border { Height = 14 });
+            panel.Children.Add(new Border { Height = Theme.Dense(8) });
 
             // 2. Инструменты быстрого решения проблем
             panel.Children.Add(SectionLabel(Loc.T("check.diag.title")));
             var repairGrid = new Grid();
             repairGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            repairGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            repairGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             repairGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Карточка 1: Очистить кэш Discord
@@ -1710,14 +1827,14 @@ namespace ZapretStudio
 
             panel.Children.Add(repairGrid);
 
-            panel.Children.Add(new Border { Height = 14 });
+            panel.Children.Add(new Border { Height = Theme.Dense(8) });
 
             // 3. Параметры системы и окружения — загружаем АСИНХРОННО, чтобы вкладка открывалась мгновенно
             panel.Children.Add(SectionLabel(Loc.T("check.diag.sub")));
 
             var diagRefreshBtn = Ctl.Button(Loc.T("check.diag.run"), Icons.Refresh, 1);
             diagRefreshBtn.HorizontalAlignment = HorizontalAlignment.Left;
-            diagRefreshBtn.Margin = new Thickness(0, 0, 0, 12);
+            diagRefreshBtn.Margin = new Thickness(0, 0, 0, Theme.Dense(8));
             panel.Children.Add(diagRefreshBtn);
 
             var diagListPanel = new StackPanel();

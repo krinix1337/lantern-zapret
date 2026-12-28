@@ -67,10 +67,10 @@ namespace ZapretStudio
             };
             Body.Children.Add(Row(Loc.T("filters.game"), Loc.T("filters.game.desc"), _gameMode));
             _gameIpsetWarning = NoteCard(Icons.Warn, Theme.BrWarn, Loc.T("filters.ipset.off.hidesGame"), Sev.Warn);
-            _gameIpsetWarning.Margin = new Thickness(0, 8, 0, 0);
+            _gameIpsetWarning.Margin = new Thickness(0, Theme.Dense(6), 0, 0);
             _gameIpsetWarning.Visibility = Visibility.Collapsed;
             Body.Children.Add(_gameIpsetWarning);
-            Body.Children.Add(new Border { Height = 10 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
 
             // Порты и версионный гейтинг (zapret 1.10.3+)
             bool isGated = SettingsPage.CompareVersions(Core.ZapretVersion(), "1.10.3") < 0;
@@ -324,7 +324,7 @@ namespace ZapretStudio
 
             _updListsBtn = Ctl.Button(Loc.T("filters.updateLists"), Icons.Refresh, 1);
             _updListsBtn.HorizontalAlignment = HorizontalAlignment.Left;
-            _updListsBtn.Margin = new Thickness(0, 10, 0, 0);
+            _updListsBtn.Margin = new Thickness(0, Theme.Dense(8), 0, 0);
             _updListsBtn.Click += (s, e) => UpdateLists();
             Body.Children.Add(_updListsBtn);
 
@@ -793,7 +793,7 @@ namespace ZapretStudio
             Grid.SetColumn(btns, 1); g.Children.Add(btns);
             _restartBar = UI.Card(g, new Thickness(16, 12, 16, 12), Theme.R10, Theme.Alpha(Theme.Warn, 16));
             _restartBar.BorderBrush = Theme.Alpha(Theme.Warn, 70);
-            _restartBar.Margin = new Thickness(0, 18, 0, 0);
+            _restartBar.Margin = new Thickness(0, Theme.Dense(12), 0, 0);
             _restartBar.Visibility = Visibility.Collapsed;
             Body.Children.Add(_restartBar);
         }

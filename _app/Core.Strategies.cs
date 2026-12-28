@@ -39,6 +39,108 @@ namespace ZapretStudio
         public static string NaturalKey(string s)
         { return _naturalKeyRegex.Replace(s, m => m.Value.PadLeft(8, '0')); }
 
+        // Кэш последних результатов проверки стратегий (показывается бейджем на карточке).
+        internal sealed class SavedStratScore
+        {
+            public int Ok;
+            public int Total;
+            public string Date; // yyyy-MM-dd
+        }
+
+        static Dictionary<string, SavedStratScore> _stratScores;
+        static readonly object _stratScoresLock = new object();
+
+        static string StratScoresFile
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    AppName, "strat-scores.txt");
+            }
+        }
+
+        static void EnsureStratScoresLoaded()
+        {
+            if (_stratScores != null) return;
+            var d = new Dictionary<string, SavedStratScore>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = StratScoresFile;
+                if (File.Exists(path))
+                {
+                    foreach (var raw in File.ReadAllLines(path))
+                    {
+                        var parts = (raw ?? "").Split('|');
+                        if (parts.Length < 4) continue;
+                        int ok, total;
+                        if (!int.TryParse(parts[1], out ok) || !int.TryParse(parts[2], out total) || total <= 0) continue;
+                        string key = parts[0].Trim();
+                        if (key.Length == 0) continue;
+                        d[key] = new SavedStratScore { Ok = ok, Total = total, Date = parts[3].Trim() };
+                    }
+                }
+            }
+            catch { }
+            _stratScores = d;
+        }
+
+        internal static void RecordStrategyScore(string file, int ok, int total)
+        {
+            if (string.IsNullOrEmpty(file) || total <= 0) return;
+            lock (_stratScoresLock)
+            {
+                EnsureStratScoresLoaded();
+                _stratScores[file] = new SavedStratScore
+                {
+                    Ok = ok,
+                    Total = total,
+                    Date = DateTime.Now.ToString("yyyy-MM-dd")
+                };
+            }
+        }
+
+        internal static void FlushStrategyScores()
+        {
+            string text;
+            lock (_stratScoresLock)
+            {
+                if (_stratScores == null) return;
+                var sb = new StringBuilder();
+                foreach (var kv in _stratScores)
+                    sb.AppendLine(kv.Key + "|" + kv.Value.Ok + "|" + kv.Value.Total + "|" + kv.Value.Date);
+                text = sb.ToString();
+            }
+            try { WriteFileAtomic(StratScoresFile, text); } catch { }
+        }
+
+        internal static SavedStratScore GetStrategyScore(string file)
+        {
+            if (string.IsNullOrEmpty(file)) return null;
+            lock (_stratScoresLock)
+            {
+                EnsureStratScoresLoaded();
+                SavedStratScore sc;
+                return _stratScores.TryGetValue(file, out sc) ? sc : null;
+            }
+        }
+
+        internal static string StrategyScoresSignature()
+        {
+            lock (_stratScoresLock)
+            {
+                EnsureStratScoresLoaded();
+                var keys = _stratScores.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+                var sb = new StringBuilder();
+                foreach (var k in keys)
+                {
+                    var v = _stratScores[k];
+                    sb.Append(k).Append(':').Append(v.Ok).Append('/').Append(v.Total).Append('@').Append(v.Date).Append(';');
+                }
+                return sb.ToString();
+            }
+        }
+
         // Избранные стратегии: один список на всё приложение, чтобы звёзды
         // на странице стратегий и массовое добавление после проверки писали
         // в один и тот же ключ gui-config.ini.

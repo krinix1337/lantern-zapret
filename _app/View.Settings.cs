@@ -337,31 +337,84 @@ namespace ZapretStudio
 
         // ---------- Telegram-прокси ----------
 
+        Border _tgIconBox;
+        System.Windows.Shapes.Path _tgIconPath;
+        Border _tgSideActionHost;
+        Border _tgChipsSep;
+        StackPanel _tgRightStack;
+
         void BuildTgProxy()
         {
             Body.Children.Add(SectionLabel(Loc.T("settings.sec.tg")));
 
-            var content = new StackPanel();
+            var root = new StackPanel();
 
-            // Статус — сверху, действия — ровными рядами ниже. Никаких
-            // разбросанных кнопок по углам карточки.
-            _tgPillHost = new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-            content.Children.Add(_tgPillHost);
+            var top = new Grid();
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            _tgIconPath = UI.Icon(Icons.Telegram, 17, Theme.BrMuted, 1.8);
+            _tgIconBox = new Border
+            {
+                Width = Theme.S(36),
+                Height = Theme.S(36),
+                CornerRadius = Theme.R8,
+                Background = Theme.BrSurfaceAlt,
+                BorderBrush = Theme.BrStrokeSoft,
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0),
+                Child = _tgIconPath
+            };
+            Grid.SetColumn(_tgIconBox, 0);
+            top.Children.Add(_tgIconBox);
+
+            var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
             var desc = UI.T(Loc.T("settings.tg.desc"), Theme.FsSmall, Theme.BrMuted);
-            desc.Margin = new Thickness(0, 8, 0, 0);
-            content.Children.Add(desc);
+            mid.Children.Add(desc);
+            _tgHint = UI.T("", Theme.FsTiny, Theme.BrFaint);
+            _tgHint.Margin = new Thickness(0, 3, 0, 0);
+            mid.Children.Add(_tgHint);
+            Grid.SetColumn(mid, 1);
+            top.Children.Add(mid);
 
-            _tgChips = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            content.Children.Add(_tgChips);
+            _tgRightStack = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                MinWidth = Theme.S(156)
+            };
+            _tgPillHost = new Border { HorizontalAlignment = HorizontalAlignment.Stretch };
+            _tgRightStack.Children.Add(_tgPillHost);
 
-            _tgHint = UI.T("", Theme.FsSmall, Theme.BrFaint);
-            _tgHint.Margin = new Thickness(0, 0, 0, 0);
-            content.Children.Add(_tgHint);
+            _tgSideActionHost = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 5, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            _tgRightStack.Children.Add(_tgSideActionHost);
 
-            _tgSection = UI.Card(content, new Thickness(16, 12, 16, 12), Theme.R10, Theme.BrSurface);
+            Grid.SetColumn(_tgRightStack, 2);
+            top.Children.Add(_tgRightStack);
+            root.Children.Add(top);
+
+            _tgChipsSep = new Border
+            {
+                Height = 1,
+                Background = Theme.BrStrokeSoft,
+                Margin = new Thickness(0, 10, 0, 10),
+                Visibility = Visibility.Collapsed
+            };
+            root.Children.Add(_tgChipsSep);
+
+            _tgChips = new WrapPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+            root.Children.Add(_tgChips);
+
+            _tgSection = UI.Card(root, new Thickness(16, 11, 16, 11), Theme.R10, Theme.BrSurface);
             Body.Children.Add(_tgSection);
-            Body.Children.Add(space());
             RefreshTgSection();
         }
 
@@ -370,8 +423,8 @@ namespace ZapretStudio
             var b = Ctl.Button(text, icon, kind);
             var bb = Ctl.Surface(b);
             var bbox = Ctl.ContentHost(b);
-            if (bb != null) { bb.Height = 32; bb.CornerRadius = Theme.R8; if (bbox != null) bbox.Padding = new Thickness(10, 0, 10, 0); }
-            b.Margin = new Thickness(0, 0, 6, 6);
+            if (bb != null) { bb.Height = Theme.Dense(30); bb.CornerRadius = Theme.R8; if (bbox != null) bbox.Padding = Theme.Dense(new Thickness(10, 0, 10, 0)); }
+            b.Margin = new Thickness(0, 0, 6, 4);
             return b;
         }
 
@@ -381,10 +434,13 @@ namespace ZapretStudio
         public void ShowDemoTgChips()
         {
             if (_tgChips == null) return;
+            if (_tgSideActionHost != null) { _tgSideActionHost.Child = null; _tgSideActionHost.Visibility = Visibility.Collapsed; }
             _tgChips.Children.Clear();
             _tgChips.Children.Add(TgChip("AyuGram Desktop", Icons.Telegram, 1));
             _tgChips.Children.Add(TgChip(Loc.T("ov.tg.copy"), Icons.Link, 1));
             _tgChips.Children.Add(TgChip(Loc.T("settings.tg.folder"), Icons.Folder, 1));
+            if (_tgChipsSep != null) _tgChipsSep.Visibility = Visibility.Visible;
+            _tgChips.Visibility = Visibility.Visible;
         }
 
         public void HideDemoTgChips()
@@ -404,12 +460,28 @@ namespace ZapretStudio
             bool cfgOk = installed && Core.TryTgProxySettings(out cfg, out cfgErr);
             bool canUse = running && cfgOk;
 
+            if (_tgIconBox != null && _tgIconPath != null)
+            {
+                bool active = running && cfgOk;
+                _tgIconBox.Background = active ? Theme.Alpha(Theme.AccentMain, 26) : Theme.BrSurfaceAlt;
+                _tgIconBox.BorderBrush = active ? Theme.Alpha(Theme.AccentMain, 85) : Theme.BrStrokeSoft;
+                _tgIconPath.Stroke = active ? Theme.BrAccent : Theme.BrMuted;
+            }
+
             if (_tgPillHost != null)
             {
-                if (!installed) _tgPillHost.Child = Pill.Make(Sev.Warn, Loc.T("tg.notInstalled"));
-                else if (running && cfgOk) _tgPillHost.Child = Pill.Make(Sev.Ok, Loc.T("ov.running"));
-                else if (running) _tgPillHost.Child = Pill.Make(Sev.Warn, Loc.T("ov.tg.cfgInvalid"));
-                else _tgPillHost.Child = Pill.Make(Sev.Neutral, Loc.T("ov.stopped"));
+                Sev pSev;
+                string pText;
+                if (!installed) { pSev = Sev.Warn; pText = Loc.T("tg.notInstalled"); }
+                else if (running && cfgOk) { pSev = Sev.Ok; pText = Loc.T("ov.running"); }
+                else if (running) { pSev = Sev.Warn; pText = Loc.T("ov.tg.cfgInvalid"); }
+                else { pSev = Sev.Neutral; pText = Loc.T("ov.stopped"); }
+                var p = Pill.Make(pSev, pText);
+                p.HorizontalAlignment = HorizontalAlignment.Stretch;
+                p.Padding = Theme.Dense(new Thickness(10, 3, 10, 3));
+                var psp = p.Child as StackPanel;
+                if (psp != null) psp.HorizontalAlignment = HorizontalAlignment.Center;
+                _tgPillHost.Child = p;
             }
 
             var clients = installed ? Core.TgProxyClients() : new System.Collections.Generic.List<TgProxyClient>();
@@ -424,9 +496,33 @@ namespace ZapretStudio
 
             if (_tgChips == null) return;
             _tgChips.Children.Clear();
+            if (_tgSideActionHost != null) { _tgSideActionHost.Child = null; _tgSideActionHost.Visibility = Visibility.Collapsed; }
 
-            // Компактные кнопки по содержимому, в одну линию: клиент(ы),
-            // копирование и папка. Никаких растянутых на всю карточку кнопок.
+            // Когда прокси остановлен и доступна только кнопка папки — ставим её
+            // ровно под статусной пилюлей одной ширины (как в карточке Defender).
+            if (installed && !canUse && _tgSideActionHost != null)
+            {
+                var folderBtn = Ctl.Button(Loc.T("settings.tg.folder"), Icons.Folder, 1);
+                folderBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+                var fHost = Ctl.ContentHost(folderBtn);
+                if (fHost != null) fHost.Padding = Theme.Dense(new Thickness(12, 6, 12, 6));
+                folderBtn.ToolTip = Loc.T("settings.tg.folder");
+                folderBtn.Click += (s, e) =>
+                {
+                    try
+                    {
+                        System.IO.Directory.CreateDirectory(Core.TgToolsDir);
+                        Core.OpenFolder(Core.TgToolsDir);
+                    }
+                    catch { }
+                };
+                _tgSideActionHost.Child = folderBtn;
+                _tgSideActionHost.Visibility = Visibility.Visible;
+                if (_tgChipsSep != null) _tgChipsSep.Visibility = Visibility.Collapsed;
+                _tgChips.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             if (canUse)
             {
                 foreach (TgProxyClient client in clients)
@@ -449,20 +545,25 @@ namespace ZapretStudio
                 _tgChips.Children.Add(copy);
             }
 
-            // Пока прокси не установлен, папка пуста — кнопка только создавала её.
-            if (!installed) return;
-            var folder = TgChip(Loc.T("settings.tg.folder"), Icons.Folder, 1);
-            folder.ToolTip = Loc.T("settings.tg.folder");
-            folder.Click += (s, e) =>
+            if (installed)
             {
-                try
+                var folder = TgChip(Loc.T("settings.tg.folder"), Icons.Folder, 1);
+                folder.ToolTip = Loc.T("settings.tg.folder");
+                folder.Click += (s, e) =>
                 {
-                    System.IO.Directory.CreateDirectory(Core.TgToolsDir);
-                    Core.OpenFolder(Core.TgToolsDir);
-                }
-                catch { }
-            };
-            _tgChips.Children.Add(folder);
+                    try
+                    {
+                        System.IO.Directory.CreateDirectory(Core.TgToolsDir);
+                        Core.OpenFolder(Core.TgToolsDir);
+                    }
+                    catch { }
+                };
+                _tgChips.Children.Add(folder);
+            }
+
+            bool hasChips = _tgChips.Children.Count > 0;
+            if (_tgChipsSep != null) _tgChipsSep.Visibility = hasChips ? Visibility.Visible : Visibility.Collapsed;
+            _tgChips.Visibility = hasChips ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void TgOpenClient(TgProxyClient client)
@@ -619,29 +720,37 @@ namespace ZapretStudio
             Body.Children.Add(SectionLabel(Loc.T("settings.sec.antivirus")));
 
             var btn = Ctl.Button(Loc.T("settings.defender.btn"), Icons.Shield, 1);
-            var pillHost = new Border { VerticalAlignment = VerticalAlignment.Center };
-            pillHost.Child = Pill.Make(Sev.Neutral, Loc.T("settings.defender.notIn"));
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var btnHost = Ctl.ContentHost(btn);
+            if (btnHost != null) btnHost.Padding = Theme.Dense(new Thickness(12, 6, 12, 6));
+
+            var pillHost = new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
+            Action<Sev, string> setDefenderPill = delegate(Sev sev, string text)
+            {
+                var p = Pill.Make(sev, text);
+                p.HorizontalAlignment = HorizontalAlignment.Stretch;
+                p.Padding = Theme.Dense(new Thickness(10, 3, 10, 3));
+                var psp = p.Child as StackPanel;
+                if (psp != null) psp.HorizontalAlignment = HorizontalAlignment.Center;
+                pillHost.Child = p;
+            };
+            setDefenderPill(Sev.Info, Loc.T("settings.defender.manual"));
 
             Action updateStatus = delegate
             {
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
-                    var status = Core.GetDefenderExclusionStatus();
+                    bool running = Core.IsDefenderServiceRunning();
                     Dispatcher.Invoke((Action)delegate
                     {
-                        if (!status.HasValue)
+                        if (!running)
                         {
-                            pillHost.Child = Pill.Make(Sev.Neutral, Loc.T("settings.defender.disabled"));
-                            btn.IsEnabled = false;
-                        }
-                        else if (status.Value)
-                        {
-                            pillHost.Child = Pill.Make(Sev.Ok, Loc.T("settings.defender.inList"));
+                            setDefenderPill(Sev.Neutral, Loc.T("settings.defender.disabled"));
                             btn.IsEnabled = false;
                         }
                         else
                         {
-                            pillHost.Child = Pill.Make(Sev.Warn, Loc.T("settings.defender.notIn"));
+                            setDefenderPill(Sev.Info, Loc.T("settings.defender.manual"));
                             btn.IsEnabled = true;
                         }
                     });
@@ -651,49 +760,43 @@ namespace ZapretStudio
             btn.Click += (s, e) =>
             {
                 string target = Core.NormalizeExclusionPath(Core.Root);
-                if (string.IsNullOrEmpty(target)) return;
-                var confirm = MessageBox.Show(
-                    string.Format(Loc.T("settings.defender.confirm"), target),
-                    Loc.T("settings.sec.antivirus"),
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-                if (confirm != MessageBoxResult.Yes) return;
-
-                btn.IsEnabled = false;
-                _win.ShowToast(Loc.T("settings.defender.btn") + "...", Sev.Info);
-                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                if (!string.IsNullOrEmpty(target))
                 {
-                    bool ok = Core.AddDefenderExclusion();
-                    Dispatcher.Invoke((Action)delegate
-                    {
-                        if (ok)
-                        {
-                            _win.ShowToast(Loc.T("settings.defender.ok"), Sev.Ok);
-                            Core.Info(Loc.T("settings.defender.ok"));
-                            updateStatus();
-                        }
-                        else
-                        {
-                            _win.ShowToast(Loc.T("settings.defender.fail"), Sev.Err);
-                            btn.IsEnabled = true;
-                        }
-                    });
-                });
+                    try { System.Windows.Clipboard.SetText(target); } catch { }
+                }
+                bool ok = Core.OpenDefenderSettings();
+                if (ok)
+                {
+                    string msg = string.IsNullOrEmpty(target)
+                        ? Loc.T("settings.defender.opened")
+                        : string.Format(Loc.T("settings.defender.copied"), target);
+                    _win.ShowToast(msg, Sev.Ok);
+                    Core.Info(msg);
+                }
+                else
+                {
+                    _win.ShowToast(Loc.T("settings.defender.openFail"), Sev.Err);
+                }
             };
 
             updateStatus();
 
-            // Кнопка сверху, статус «добавлено / не добавлено» под ней. В одну
-            // строку они съедали бы ~380 px из ~800, и текст карточки растягался
-            // на 7 строк.
-            var side = new StackPanel { Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Center };
+            // Кнопка и плашка статуса одинаковой ширины и компактной высоты, чтобы карточка не раздувалась.
+            var side = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                MinWidth = Theme.S(178)
+            };
             side.Children.Add(btn);
-            pillHost.HorizontalAlignment = HorizontalAlignment.Left;
-            pillHost.Margin = new Thickness(0, 8, 0, 0);
+            pillHost.Margin = new Thickness(0, 5, 0, 0);
             side.Children.Add(pillHost);
 
-            Body.Children.Add(ActionCard(Icons.Shield, Theme.BrWarn,
-                Loc.T("settings.defender.note"), Sev.Warn, side));
+            var card = ActionCard(Icons.Shield, Theme.BrWarn,
+                Loc.T("settings.defender.note"), Sev.Warn, side);
+            card.Padding = Theme.Dense(new Thickness(16, 10, 16, 10));
+            Body.Children.Add(card);
         }
 
         void BuildMaintenance()
@@ -746,6 +849,6 @@ namespace ZapretStudio
                 Loc.T("settings.reset.desc"), Sev.Warn, resetBtn));
         }
 
-        static UIElement space() { return new Border { Height = Theme.Dense(10) }; }
+        static UIElement space() { return new Border { Height = Theme.Dense(6) }; }
     }
 }

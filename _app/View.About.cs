@@ -401,7 +401,7 @@ namespace ZapretStudio
         void BuildFakeWarning()
         {
             var card = NoteCard(Icons.Warn, Theme.BrWarn, Loc.T("about.warn"), Sev.Warn);
-            card.Margin = new Thickness(0, 18, 0, 0);
+            card.Margin = new Thickness(0, Theme.Dense(12), 0, 0);
             Body.Children.Add(card);
         }
     }

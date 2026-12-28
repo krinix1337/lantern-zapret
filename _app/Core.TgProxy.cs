@@ -536,25 +536,77 @@ namespace ZapretStudio
             }
         }
 
-        static string ResolveShortcut(string lnk)
+        // Прямой разбор .lnk (MS-SHLLINK) без WScript.Shell и COM-рефлексии.
+        internal static string ResolveShortcut(string lnk)
         {
-            object shell = null, shortcut = null;
             try
             {
-                Type t = Type.GetTypeFromProgID("WScript.Shell");
-                if (t == null) return null;
-                shell = Activator.CreateInstance(t);
-                shortcut = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
-                if (shortcut == null) return null;
-                object target = shortcut.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, shortcut, null);
-                return target as string;
+                if (string.IsNullOrEmpty(lnk) || !File.Exists(lnk)) return null;
+                byte[] data = File.ReadAllBytes(lnk);
+                if (data.Length < 76) return null;
+                if (BitConverter.ToUInt32(data, 0) != 0x0000004Cu) return null; // HeaderSize = 76
+
+                uint flags = BitConverter.ToUInt32(data, 0x14);
+                int pos = 76;
+
+                // HasLinkTargetIDList
+                if ((flags & 0x01u) != 0)
+                {
+                    if (pos + 2 > data.Length) return null;
+                    int idListSize = BitConverter.ToUInt16(data, pos);
+                    pos += 2 + idListSize;
+                    if (pos > data.Length) return null;
+                }
+
+                // HasLinkInfo
+                if ((flags & 0x02u) == 0) return null;
+                if (pos + 12 > data.Length) return null;
+
+                int infoStart = pos;
+                int infoSize = BitConverter.ToInt32(data, infoStart);
+                int infoHeaderSize = BitConverter.ToInt32(data, infoStart + 4);
+                int infoFlags = BitConverter.ToInt32(data, infoStart + 8);
+                if (infoSize < 12 || infoStart + infoSize > data.Length) return null;
+                if ((infoFlags & 0x01) == 0) return null; // VolumeIDAndLocalBasePath
+
+                string basePath = null;
+                string suffix = null;
+                if (infoHeaderSize >= 0x24 && infoStart + 0x24 <= data.Length)
+                {
+                    int uniBaseOff = BitConverter.ToInt32(data, infoStart + 0x1C);
+                    if (uniBaseOff > 0) basePath = ReadNullTerminatedUtf16(data, infoStart + uniBaseOff, infoStart + infoSize);
+                    int uniSuffixOff = BitConverter.ToInt32(data, infoStart + 0x20);
+                    if (uniSuffixOff > 0) suffix = ReadNullTerminatedUtf16(data, infoStart + uniSuffixOff, infoStart + infoSize);
+                }
+                if (string.IsNullOrEmpty(basePath) && infoHeaderSize >= 0x1C && infoStart + 0x1C <= data.Length)
+                {
+                    int baseOff = BitConverter.ToInt32(data, infoStart + 0x10);
+                    if (baseOff > 0) basePath = ReadNullTerminatedAnsi(data, infoStart + baseOff, infoStart + infoSize);
+                    int suffixOff = BitConverter.ToInt32(data, infoStart + 0x18);
+                    if (suffixOff > 0) suffix = ReadNullTerminatedAnsi(data, infoStart + suffixOff, infoStart + infoSize);
+                }
+                if (string.IsNullOrEmpty(basePath)) return null;
+                return string.IsNullOrEmpty(suffix) ? basePath : basePath + suffix;
             }
             catch { return null; }
-            finally
-            {
-                try { if (shortcut != null && Marshal.IsComObject(shortcut)) Marshal.ReleaseComObject(shortcut); } catch { }
-                try { if (shell != null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell); } catch { }
-            }
+        }
+
+        static string ReadNullTerminatedAnsi(byte[] data, int start, int limit)
+        {
+            if (start < 0 || start >= limit || limit > data.Length) return null;
+            int end = start;
+            while (end < limit && data[end] != 0) end++;
+            if (end == start) return null;
+            return System.Text.Encoding.Default.GetString(data, start, end - start);
+        }
+
+        static string ReadNullTerminatedUtf16(byte[] data, int start, int limit)
+        {
+            if (start < 0 || start + 1 >= limit || limit > data.Length) return null;
+            int end = start;
+            while (end + 1 < limit && !(data[end] == 0 && data[end + 1] == 0)) end += 2;
+            if (end == start) return null;
+            return System.Text.Encoding.Unicode.GetString(data, start, end - start);
         }
 
         static string TgProtocolHandlerExe()
@@ -679,7 +731,6 @@ namespace ZapretStudio
                     error = Loc.T("ov.tg.clientMissing");
                     return false;
                 }
-                if (StartUnelevated(exe, "\"" + link + "\"", null)) return true;
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = exe,

@@ -354,7 +354,40 @@ namespace ZapretStudio
             var spTg = FindPage(win) as SettingsPage;
             if (spTg != null) { spTg.ScrollOffset = 0; Pump(); ForceLayout(win); }
             NavCheck(win, "updates"); ForceLayout(win); Shot(win, "section-updates");
-            NavCheck(win, "log"); ForceLayout(win); Shot(win, "section-log");
+            // Чистый демонстрационный набор строк журнала (Info/OK/Warn/Error + версии)
+            // только на время снимка docs/screens/log.png; потом настоящий Core.Log возвращается.
+            List<LogEvent> realLogBackup;
+            lock (Core.Log)
+            {
+                realLogBackup = new List<LogEvent>(Core.Log);
+                Core.Log.Clear();
+                var baseT = DateTime.Today.AddHours(12).AddMinutes(14).AddSeconds(32);
+                Core.Log.Add(new LogEvent { Time = baseT,                Level = Sev.Info, Text = "Приложение запущено. Папка zapret: C:\\Program Files\\Lantern" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(1),  Level = Sev.Info, Text = "Права администратора: есть" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(2),  Level = Sev.Info, Text = "Проверка версий..." });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(3),  Level = Sev.Ok,   Text = "zapret: установлена актуальная версия 2.0.0" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(3),  Level = Sev.Ok,   Text = "TG-Proxy: установлена актуальная версия 1.12.0" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(3),  Level = Sev.Ok,   Text = "Lantern: установлена актуальная версия " + SettingsPage.NormVer(Core.AppVersion) });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(9),  Level = Sev.Info, Text = "Запуск стратегии: general (ALT3)" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(11), Level = Sev.Ok,   Text = "Обход запущен (winws2.exe, режим: вручную)" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(18), Level = Sev.Warn, Text = "Высокая задержка ответа (480 мс) — попробуйте другую стратегию при просадках" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(24), Level = Sev.Err,  Text = "Проверка адреса: тайм-аут ответа (5000 мс)" });
+                Core.Log.Add(new LogEvent { Time = baseT.AddSeconds(29), Level = Sev.Ok,   Text = "Проверка соединения завершена: 14/15 доступно" });
+            }
+            try
+            {
+                NavCheck(win, "log");
+                Pump(); ForceLayout(win);
+                Shot(win, "section-log");
+            }
+            finally
+            {
+                lock (Core.Log)
+                {
+                    Core.Log.Clear();
+                    Core.Log.AddRange(realLogBackup);
+                }
+            }
             NavCheck(win, "about"); ForceLayout(win); Shot(win, "section-about");
 
             // 7) Журнал: строки реально отрисовываются (биндинги VM на свойствах,
@@ -898,7 +931,10 @@ namespace ZapretStudio
                                 Loc.T("check.tab.strats"), Loc.T("check.tab.targets") };
             foreach (var lbl in labels)
             {
-                var b = FindByName<Button>(win, lbl);
+                // Ищем именно внутри текущей страницы CheckPage: иначе «Стратегии»
+                // попадает в кнопку бокового меню и уводит тест с CheckPage.
+                var curPage = FindPage(win);
+                var b = FindByName<Button>(curPage ?? (DependencyObject)win, lbl);
                 if (b == null) { Line("WARN", "tab not found: " + lbl); continue; }
                 b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Pump(); ForceLayout(win);
@@ -2241,9 +2277,13 @@ namespace ZapretStudio
                     Assert(!Core.PathStartsWithDir(@"C:\Lantern2\zapret\bin\winws.exe", @"C:\Lantern"));
                     Assert(Core.StopProcessesInDirectory(Path.Combine(tmp, "empty_proc_dir")) == 0);
 
-                    string fakeMissing = Path.Combine(tmp, "never_excluded_" + Guid.NewGuid().ToString("N"));
-                    Core.SetRoot(fakeMissing);
-                    Assert(!Core.IsDefenderExclusionSet(), "non-existent dir should not be marked excluded");
+                    // Проверка Defender через ServiceController не должна падать
+                    bool _ = Core.IsDefenderServiceRunning();
+                    // Проверка безопасного парсера .lnk на пустом/битом файле
+                    string badLnk = Path.Combine(tmp, "bad.lnk");
+                    File.WriteAllBytes(badLnk, new byte[] { 1, 2, 3 });
+                    Assert(Core.ResolveShortcut(badLnk) == null, "corrupt lnk should return null");
+                    Assert(Core.ResolveShortcut(Path.Combine(tmp, "missing.lnk")) == null, "missing lnk should return null");
                 });
             }
             finally

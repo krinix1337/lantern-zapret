@@ -25,10 +25,22 @@ namespace ZapretStudio
         ListBox _list;
         readonly List<LogRow> _rows = new List<LogRow>();
         TextBox _search;
+        TextBlock _searchPlaceholder;
+        Button _searchClearBtn;
         bool _paused, _autoscroll = true;
         Sev? _levelFilter;
-        StackPanel _filterBar;
-        TextBlock _count;
+        Border _filterContainer;
+        System.Windows.Controls.Primitives.UniformGrid _filterBar;
+        Border _statusPillHost;
+        Button _pauseBtn, _scrollBtn;
+        readonly Dictionary<int, TextBlock> _filterCountLabels = new Dictionary<int, TextBlock>();
+        readonly Dictionary<int, Action> _filterRepaint = new Dictionary<int, Action>();
+        static int FilterKey(Sev? level) { return level.HasValue ? (int)level.Value : -1; }
+        Grid _topBarHost;
+        Grid _subBarHost;
+        UIElement _searchBoxEl;
+        UIElement _controlsEl;
+        UIElement _toolsEl;
 
         // Строка журнала: готовые к биндингу значения (VM).
         // ВАЖНО: только свойства — WPF Binding не привязывается к полям
@@ -48,11 +60,34 @@ namespace ZapretStudio
         public LogPage(MainWindow win)
         {
             _win = win;
+            _statusPillHost = new Border { VerticalAlignment = VerticalAlignment.Center };
+            HeaderActionSlot.Content = _statusPillHost;
             BuildToolbar();
             BuildFilterBar();
             BuildList();
-            var card = new Border { Child = _list, CornerRadius = Theme.R10, BorderBrush = Theme.BrStroke,
-                BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0), ClipToBounds = true };
+            var card = new Border
+            {
+                Child = _list,
+                Background = Theme.BrBgDeep,
+                CornerRadius = Theme.R10,
+                BorderBrush = Theme.BrStroke,
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, Theme.Dense(6), 0, 0),
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true
+            };
+            card.SizeChanged += (s, e) =>
+            {
+                double w = Math.Max(0, _list.ActualWidth);
+                double h = Math.Max(0, _list.ActualHeight);
+                double r = Math.Max(0, Theme.R10.TopLeft - 1);
+                if (w > 0 && h > 0)
+                {
+                    var clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
+                    clip.Freeze();
+                    _list.Clip = clip;
+                }
+            };
             // Адаптивная высота: Grid со star-строкой вместо фиксированных пикселей.
             var host = new Grid();
             host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -60,14 +95,16 @@ namespace ZapretStudio
             Grid.SetRow(card, 1);
             host.Children.Add(card);
             Body.Children.Add(host);
+            UpdateCount();
         }
 
         void BuildList()
         {
             _list = new ListBox
             {
-                Background = Theme.BrBgDeep,
+                Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
+                Margin = new Thickness(1),
                 Padding = new Thickness(12, 12, 16, 12),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 FocusVisualStyle = null
@@ -82,7 +119,11 @@ namespace ZapretStudio
             _list.ItemContainerStyle = MakeContainerStyle();
             _list.PreviewMouseWheel += (s, e) =>
             {
-                if (e.Delta > 0) _autoscroll = false;
+                if (e.Delta > 0 && _autoscroll)
+                {
+                    _autoscroll = false;
+                    PaintStreamToggles();
+                }
             };
         }
 
@@ -169,24 +210,248 @@ namespace ZapretStudio
         }
         public override void OnHide() { Core.OnLog -= OnLog; }
 
+        static Button MakeToolIconButton(string iconData, string tooltip, bool danger, Action onClick)
+        {
+            var ic = UI.Icon(iconData, 15, danger ? Theme.BrErr : Theme.BrMuted, 1.8);
+            ic.VerticalAlignment = VerticalAlignment.Center;
+            ic.HorizontalAlignment = HorizontalAlignment.Center;
+            var bd = new Border
+            {
+                Width = Theme.Dense(34),
+                Height = Theme.Dense(34),
+                CornerRadius = Theme.R8,
+                Background = Theme.BrSurface,
+                BorderBrush = Theme.BrStroke,
+                BorderThickness = new Thickness(1),
+                Child = ic
+            };
+            var b = new Button
+            {
+                Content = bd,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = tooltip,
+                Focusable = true
+            };
+            Ctl.StripChrome(b);
+            Ctl.AutomationSetName(b, tooltip);
+            b.MouseEnter += (s, e) =>
+            {
+                bd.Background = danger ? Theme.Alpha(Theme.Err, 30) : Theme.BrSurfaceHi;
+                bd.BorderBrush = danger ? Theme.Alpha(Theme.Err, 120) : Theme.BrStrokeSoft;
+                ic.Stroke = danger ? Theme.BrErr : Theme.BrText;
+            };
+            b.MouseLeave += (s, e) =>
+            {
+                bd.Background = Theme.BrSurface;
+                bd.BorderBrush = b.IsKeyboardFocusWithin ? Theme.BrAccentHi : Theme.BrStroke;
+                ic.Stroke = danger ? Theme.BrErr : Theme.BrMuted;
+            };
+            b.GotKeyboardFocus += (s, e) => { bd.BorderBrush = Theme.BrAccentHi; };
+            b.LostKeyboardFocus += (s, e) => { bd.BorderBrush = Theme.BrStroke; };
+            b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        static Button MakeSlimButton(string text, string iconData, string tooltip, Action onClick)
+        {
+            var b = Ctl.Button(text, iconData, 1);
+            b.ToolTip = tooltip ?? text;
+            var surf = Ctl.Surface(b);
+            var ch = Ctl.ContentHost(b);
+            if (surf != null) { surf.CornerRadius = Theme.R8; surf.Height = Theme.Dense(32); }
+            if (ch != null) ch.Padding = Theme.Dense(new Thickness(10, 0, 11, 0));
+            var panel = ch != null ? ch.Child as StackPanel : null;
+            if (panel != null)
+            {
+                foreach (var child in panel.Children)
+                {
+                    var tb = child as TextBlock;
+                    if (tb != null) tb.FontSize = Theme.FsSmall;
+                }
+            }
+            b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        Button MakeStateToggle(string text, string iconData, string tooltip, Action onClick)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var ic = UI.Icon(iconData, 14, Theme.BrMuted, 1.8);
+            ic.VerticalAlignment = VerticalAlignment.Center;
+            ic.Margin = new Thickness(0, 0, 6, 0);
+            var tb = new TextBlock
+            {
+                Text = text,
+                FontSize = Theme.FsSmall,
+                FontFamily = Theme.UiFont,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.BrMuted,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            sp.Children.Add(ic);
+            sp.Children.Add(tb);
+
+            var bd = new Border
+            {
+                Height = Theme.Dense(34),
+                CornerRadius = Theme.R8,
+                Padding = Theme.Dense(new Thickness(11, 0, 11, 0)),
+                Background = Theme.BrSurface,
+                BorderBrush = Theme.BrStroke,
+                BorderThickness = new Thickness(1),
+                Child = sp
+            };
+            var b = new Button
+            {
+                Content = bd,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = tooltip,
+                Focusable = true
+            };
+            Ctl.StripChrome(b);
+            Ctl.AutomationSetName(b, text);
+            b.Tag = new object[] { bd, ic, tb };
+            b.GotKeyboardFocus += (s, e) => { bd.BorderBrush = Theme.BrAccentHi; };
+            b.LostKeyboardFocus += (s, e) => { PaintStreamToggles(); };
+            b.MouseEnter += (s, e) => { bd.Background = Theme.BrSurfaceHi; };
+            b.MouseLeave += (s, e) => { PaintStreamToggles(); };
+            b.Click += (s, e) => onClick();
+            return b;
+        }
+
+        void PaintStreamToggles()
+        {
+            if (_pauseBtn != null)
+            {
+                var arr = _pauseBtn.Tag as object[];
+                if (arr != null)
+                {
+                    var bd = (Border)arr[0];
+                    var ic = (System.Windows.Shapes.Path)arr[1];
+                    var tb = (TextBlock)arr[2];
+                    string txt = _paused ? Loc.T("log.resume") : Loc.T("log.pause");
+                    tb.Text = txt;
+                    ic.Data = Geometry.Parse(_paused ? Icons.Play : Icons.Pause);
+                    Ctl.AutomationSetName(_pauseBtn, txt);
+                    _pauseBtn.ToolTip = txt;
+                    if (_paused)
+                    {
+                        bd.Background = Theme.Alpha(Theme.Warn, 28);
+                        bd.BorderBrush = Theme.Alpha(Theme.Warn, 115);
+                        ic.Stroke = Theme.BrWarn;
+                        tb.Foreground = Theme.BrWarn;
+                    }
+                    else
+                    {
+                        bd.Background = Theme.BrSurface;
+                        bd.BorderBrush = _pauseBtn.IsKeyboardFocusWithin ? Theme.BrAccentHi : Theme.BrStroke;
+                        ic.Stroke = Theme.BrMuted;
+                        tb.Foreground = Theme.BrText;
+                    }
+                }
+            }
+            if (_scrollBtn != null)
+            {
+                var arr = _scrollBtn.Tag as object[];
+                if (arr != null)
+                {
+                    var bd = (Border)arr[0];
+                    var ic = (System.Windows.Shapes.Path)arr[1];
+                    var tb = (TextBlock)arr[2];
+                    if (_autoscroll)
+                    {
+                        bd.Background = Theme.BrNavPillBg;
+                        bd.BorderBrush = Theme.BrNavPillBorder;
+                        ic.Stroke = Theme.BrNavActiveIcon;
+                        tb.Foreground = Theme.BrNavActiveFg;
+                    }
+                    else
+                    {
+                        bd.Background = Theme.BrSurface;
+                        bd.BorderBrush = _scrollBtn.IsKeyboardFocusWithin ? Theme.BrAccentHi : Theme.BrStroke;
+                        ic.Stroke = Theme.BrMuted;
+                        tb.Foreground = Theme.BrMuted;
+                    }
+                }
+            }
+        }
+
         void BuildToolbar()
         {
-            var wrap = new WrapPanel();
+            // Поле поиска с плейсхолдером, кнопкой сброса и подсветкой фокуса.
+            var searchBorder = new Border
+            {
+                Background = Theme.BrSurface,
+                BorderBrush = Theme.BrStroke,
+                BorderThickness = new Thickness(1),
+                CornerRadius = Theme.R8,
+                Height = Theme.Dense(34),
+                Padding = new Thickness(10, 0, 6, 0),
+                MinWidth = 180
+            };
+            var sg = new Grid();
+            sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            sg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var sb = new Border { Background = Theme.BrSurface, BorderBrush = Theme.BrStroke,
-                BorderThickness = new Thickness(1), CornerRadius = Theme.R10, Padding = new Thickness(12, 0, 12, 0),
-                Margin = new Thickness(0, 0, 10, 10) };
-            var sg = new StackPanel { Orientation = Orientation.Horizontal };
-            var sIcon = UI.Icon(Icons.Search, 16, Theme.BrMuted, 1.8);
+            var sIcon = UI.Icon(Icons.Search, 15, Theme.BrMuted, 1.8);
             sIcon.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(sIcon, 0);
             sg.Children.Add(sIcon);
-            // Поле поиска живёт в общем ряду с кнопками (как в 9.0): фиксированная
-            // ширина, а не тянущаяся колонка — иначе ряд превращается в два этажа.
-            _search = new TextBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-                Foreground = Theme.BrText, CaretBrush = Theme.BrText, FontSize = Theme.FsBody, FontFamily = Theme.UiFont,
-                Width = 220, Height = 38, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+
+            var inputLayer = new Grid { Margin = new Thickness(8, 0, 4, 0) };
+            _searchPlaceholder = new TextBlock
+            {
+                Text = Loc.T("log.search"),
+                Foreground = Theme.BrFaint,
+                FontSize = Theme.FsSmall,
+                FontFamily = Theme.UiFont,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            };
+            _search = new TextBox
+            {
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Foreground = Theme.BrText,
+                CaretBrush = Theme.BrText,
+                FontSize = Theme.FsSmall,
+                FontFamily = Theme.UiFont,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0)
+            };
             Ctl.AutomationSetName(_search, Loc.T("log.search"));
-            var searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            inputLayer.Children.Add(_searchPlaceholder);
+            inputLayer.Children.Add(_search);
+            Grid.SetColumn(inputLayer, 1);
+            sg.Children.Add(inputLayer);
+
+            var clearIcon = UI.Icon(Icons.Cross, 12, Theme.BrMuted, 2.0);
+            var clearBd = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = Theme.R6,
+                Background = Brushes.Transparent, Child = clearIcon
+            };
+            _searchClearBtn = new Button
+            {
+                Content = clearBd,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                ToolTip = Loc.T("log.clear")
+            };
+            Ctl.StripChrome(_searchClearBtn);
+            _searchClearBtn.MouseEnter += (s, e) => { clearBd.Background = Theme.Alpha(Theme.Text, 18); clearIcon.Stroke = Theme.BrText; };
+            _searchClearBtn.MouseLeave += (s, e) => { clearBd.Background = Brushes.Transparent; clearIcon.Stroke = Theme.BrMuted; };
+            _searchClearBtn.Click += (s, e) => { _search.Text = ""; _search.Focus(); };
+            Grid.SetColumn(_searchClearBtn, 2);
+            sg.Children.Add(_searchClearBtn);
+
+            searchBorder.Child = sg;
+            _search.GotKeyboardFocus += (s, e) => { searchBorder.BorderBrush = Theme.BrAccent; sIcon.Stroke = Theme.BrAccent; };
+            _search.LostKeyboardFocus += (s, e) => { searchBorder.BorderBrush = Theme.BrStroke; sIcon.Stroke = Theme.BrMuted; };
+
+            var searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
             searchDebounce.Tick += (s, e) =>
             {
                 searchDebounce.Stop();
@@ -194,94 +459,278 @@ namespace ZapretStudio
             };
             _search.TextChanged += (s, e) =>
             {
+                bool has = !string.IsNullOrEmpty(_search.Text);
+                _searchPlaceholder.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+                _searchClearBtn.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
                 searchDebounce.Stop();
                 searchDebounce.Start();
             };
-            sg.Children.Add(_search);
-            sb.Child = sg;
-            wrap.Children.Add(sb);
+            _searchBoxEl = searchBorder;
 
-            var pause = Ctl.Button(Loc.T("log.pause"), Icons.Pause, 3);
-            pause.Click += (s, e) => {
-                _paused = !_paused;
-                Ctl.SetButton(pause, _paused ? Loc.T("log.resume") : Loc.T("log.pause"), _paused ? Icons.Play : Icons.Pause, 3);
-            };
-
-            var scroll = Ctl.Button(Loc.T("log.autoscroll"), Icons.Down, 3);
-            scroll.Click += (s, e) => { _autoscroll = !_autoscroll; };
-
-            var copy = Ctl.Button(Loc.T("log.copyBtn"), Icons.Copy, 1);
-            copy.Click += (s, e) => CopyAll();
-
-            var save = Ctl.Button(Loc.T("log.save"), Icons.Save, 1);
-            save.Click += (s, e) => SaveAll();
-
-            var diag = Ctl.Button(Loc.T("log.diag"), Icons.Shield, 1);
-            diag.ToolTip = Loc.T("log.diagTooltip");
-            diag.Click += (s, e) => CopyDiag();
-
-            var winwsOut = Ctl.Button(Loc.T("log.winwsOut"), Icons.Terminal, 1);
-            winwsOut.Click += (s, e) => CopyWinwsOutput();
-
-            var clear = Ctl.Button(Loc.T("log.clear"), Icons.Cross, 2);
-            clear.Click += (s, e) => { lock (Core.Log) Core.Log.Clear(); RebuildAll(); };
-
-            _count = UI.Mono("", Theme.FsTiny, Theme.BrFaint);
-            _count.VerticalAlignment = VerticalAlignment.Center;
-            _count.Margin = new Thickness(2, 0, 0, 10);
-
-            // Один жив ряд, как в 9.0: поиск, кнопки и счётчик событий идут по
-            // порядку и сами переносятся на новую строку, когда ширины не хватает.
-            // Растянутые на всю ширину строки ряд ломали: между ними пустота.
-            foreach (FrameworkElement it in new FrameworkElement[] { pause, scroll, copy, save, diag, winwsOut, clear })
+            // Поток + быстрые действия (копировать / сохранить / очистить)
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _pauseBtn = MakeStateToggle(Loc.T("log.pause"), Icons.Pause, Loc.T("log.pause"), delegate
             {
-                it.Margin = new Thickness(0, 0, 10, 10);
-                wrap.Children.Add(it);
+                _paused = !_paused;
+                PaintStreamToggles();
+                UpdateCount();
+            });
+            _scrollBtn = MakeStateToggle(Loc.T("log.autoscroll"), Icons.Down, Loc.T("log.autoscroll"), delegate
+            {
+                _autoscroll = !_autoscroll;
+                PaintStreamToggles();
+                if (_autoscroll && _rows.Count > 0) _list.ScrollIntoView(_rows[_rows.Count - 1]);
+            });
+            _pauseBtn.Margin = new Thickness(0, 0, 6, 0);
+            controls.Children.Add(_pauseBtn);
+            controls.Children.Add(_scrollBtn);
+
+            var sep = new Border
+            {
+                Width = 1, Height = 20, Background = Theme.BrStrokeSoft,
+                Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+            controls.Children.Add(sep);
+
+            var copyBtn = MakeToolIconButton(Icons.Copy, Loc.T("log.copyBtn"), false, CopyAll);
+            copyBtn.Margin = new Thickness(0, 0, 6, 0);
+            var saveBtn = MakeToolIconButton(Icons.Save, Loc.T("log.save"), false, SaveAll);
+            saveBtn.Margin = new Thickness(0, 0, 6, 0);
+            var clearBtn = MakeToolIconButton(Icons.Trash, Loc.T("log.clear"), true, delegate
+            {
+                lock (Core.Log) Core.Log.Clear();
+                RebuildAll();
+            });
+            controls.Children.Add(copyBtn);
+            controls.Children.Add(saveBtn);
+            controls.Children.Add(clearBtn);
+            _controlsEl = controls;
+
+            _topBarHost = new Grid { Margin = new Thickness(0, 0, 0, Theme.Dense(6)) };
+            _topBarHost.SizeChanged += (s, e) => ArrangeTopBar(_topBarHost.ActualWidth);
+            Body.Children.Add(_topBarHost);
+            ArrangeTopBar(800);
+            PaintStreamToggles();
+        }
+
+        bool _topStacked;
+        void ArrangeTopBar(double width)
+        {
+            if (_topBarHost == null || _searchBoxEl == null || _controlsEl == null) return;
+            bool stack = width > 0 && width < 640;
+            if (_topBarHost.Children.Count > 0 && stack == _topStacked) return;
+            _topStacked = stack;
+            _topBarHost.Children.Clear();
+            _topBarHost.RowDefinitions.Clear();
+            _topBarHost.ColumnDefinitions.Clear();
+            if (!stack)
+            {
+                _topBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                _topBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                _topBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetRow(_searchBoxEl, 0); Grid.SetColumn(_searchBoxEl, 0);
+                Grid.SetRow(_controlsEl, 0); Grid.SetColumn(_controlsEl, 2);
+                ((FrameworkElement)_controlsEl).HorizontalAlignment = HorizontalAlignment.Right;
+                ((FrameworkElement)_controlsEl).Margin = new Thickness(0);
             }
-            wrap.Children.Add(_count);
-            Body.Children.Add(wrap);
+            else
+            {
+                _topBarHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                _topBarHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(_searchBoxEl, 0); Grid.SetColumn(_searchBoxEl, 0);
+                Grid.SetRow(_controlsEl, 1); Grid.SetColumn(_controlsEl, 0);
+                ((FrameworkElement)_controlsEl).HorizontalAlignment = HorizontalAlignment.Left;
+                ((FrameworkElement)_controlsEl).Margin = new Thickness(0, 8, 0, 0);
+            }
+            _topBarHost.Children.Add(_searchBoxEl);
+            _topBarHost.Children.Add(_controlsEl);
         }
 
         void BuildFilterBar()
         {
-            _filterBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2) };
+            _filterCountLabels.Clear();
+            _filterRepaint.Clear();
+            _filterBar = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, VerticalAlignment = VerticalAlignment.Center };
             _filterBar.Children.Add(FilterChip(null, Loc.T("strat.all")));
             _filterBar.Children.Add(FilterChip(Sev.Info, "Info"));
             _filterBar.Children.Add(FilterChip(Sev.Ok, "OK"));
             _filterBar.Children.Add(FilterChip(Sev.Warn, "Warn"));
             _filterBar.Children.Add(FilterChip(Sev.Err, "Error"));
-            Body.Children.Add(_filterBar);
+
+            // Сегментированный переключатель уровней (занимает весь левый блок без пустоты в ряду).
+            _filterContainer = new Border
+            {
+                Background = Theme.BrSurfaceAlt,
+                BorderBrush = Theme.BrStroke,
+                BorderThickness = new Thickness(1),
+                CornerRadius = Theme.R8,
+                Padding = new Thickness(3),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = _filterBar
+            };
+
+            var tools = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            var diag = MakeSlimButton(Loc.T("log.diag"), Icons.Shield, Loc.T("log.diagTooltip"), CopyDiag);
+            diag.Margin = new Thickness(0, 0, 8, 0);
+            var winwsOut = MakeSlimButton(Loc.T("log.winwsOut"), Icons.Terminal, Loc.T("log.winwsOut"), CopyWinwsOutput);
+            tools.Children.Add(diag);
+            tools.Children.Add(winwsOut);
+            _toolsEl = tools;
+
+            _subBarHost = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+            _subBarHost.SizeChanged += (s, e) => ArrangeSubBar(_subBarHost.ActualWidth);
+            Body.Children.Add(_subBarHost);
+            ArrangeSubBar(800);
+        }
+
+        bool _subStacked;
+        void ArrangeSubBar(double width)
+        {
+            if (_subBarHost == null || _filterContainer == null || _toolsEl == null) return;
+            bool stack = width > 0 && width < 720;
+            if (_subBarHost.Children.Count > 0 && stack == _subStacked) return;
+            _subStacked = stack;
+            _subBarHost.Children.Clear();
+            _subBarHost.RowDefinitions.Clear();
+            _subBarHost.ColumnDefinitions.Clear();
+            if (!stack)
+            {
+                _subBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                _subBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                _subBarHost.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetRow(_filterContainer, 0); Grid.SetColumn(_filterContainer, 0);
+                Grid.SetRow(_toolsEl, 0); Grid.SetColumn(_toolsEl, 2);
+                ((FrameworkElement)_toolsEl).HorizontalAlignment = HorizontalAlignment.Right;
+                ((FrameworkElement)_toolsEl).Margin = new Thickness(0);
+            }
+            else
+            {
+                _subBarHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                _subBarHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(_filterContainer, 0); Grid.SetColumn(_filterContainer, 0);
+                Grid.SetRow(_toolsEl, 1); Grid.SetColumn(_toolsEl, 0);
+                ((FrameworkElement)_toolsEl).HorizontalAlignment = HorizontalAlignment.Left;
+                ((FrameworkElement)_toolsEl).Margin = new Thickness(0, 8, 0, 0);
+            }
+            _subBarHost.Children.Add(_filterContainer);
+            _subBarHost.Children.Add(_toolsEl);
         }
 
         Button FilterChip(Sev? level, string label)
         {
-            var b = new Button { Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(0, 0, 6, 0) };
+            var b = new Button
+            {
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Margin = new Thickness(1, 0, 1, 0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Focusable = true
+            };
             Ctl.StripChrome(b);
-            var bd = new Border { CornerRadius = Theme.R8, Padding = new Thickness(10, 4, 10, 4),
-                BorderThickness = new Thickness(1) };
-            var tb = new TextBlock { Text = label, FontSize = Theme.FsSmall, FontFamily = Theme.UiFont,
-                FontWeight = FontWeights.SemiBold };
-            bd.Child = tb;
+
+            var sp = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            if (level.HasValue)
+            {
+                var dot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 6, Height = 6,
+                    Fill = Theme.Frozen(UI2.SevColor(level.Value)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                sp.Children.Add(dot);
+            }
+            var tb = new TextBlock
+            {
+                Text = label, FontSize = Theme.FsSmall, FontFamily = Theme.UiFont,
+                FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
+            };
+            sp.Children.Add(tb);
+
+            var cnt = new TextBlock
+            {
+                Text = "0", FontSize = Theme.FsTiny, FontFamily = Theme.MonoFont,
+                Foreground = Theme.BrFaint, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, 1, 0, 0)
+            };
+            sp.Children.Add(cnt);
+            _filterCountLabels[FilterKey(level)] = cnt;
+
+            var bd = new Border
+            {
+                CornerRadius = Theme.R6,
+                Padding = Theme.Dense(new Thickness(9, 4, 9, 4)),
+                BorderThickness = new Thickness(1),
+                Child = sp
+            };
             b.Content = bd;
-            Action paint = delegate {
+            Action paint = delegate
+            {
                 bool on = _levelFilter == level;
-                bd.Background = on ? Theme.BrAccent : Theme.BrSurface;
-                bd.BorderBrush = on ? Theme.BrAccent : Theme.BrStroke;
-                tb.Foreground = on ? Theme.BrOnAccent : Theme.BrMuted;
+                if (on)
+                {
+                    bd.Background = level.HasValue ? Theme.Alpha(UI2.SevColor(level.Value), 30) : Theme.BrNavPillBg;
+                    bd.BorderBrush = level.HasValue ? Theme.Alpha(UI2.SevColor(level.Value), 110) : Theme.BrNavPillBorder;
+                    tb.Foreground = level.HasValue ? Theme.Frozen(UI2.SevColor(level.Value)) : Theme.BrNavActiveFg;
+                    cnt.Foreground = tb.Foreground;
+                }
+                else
+                {
+                    bd.Background = Brushes.Transparent;
+                    bd.BorderBrush = b.IsKeyboardFocusWithin ? Theme.BrAccentHi : Brushes.Transparent;
+                    tb.Foreground = Theme.BrMuted;
+                    cnt.Foreground = Theme.BrFaint;
+                }
             };
             paint();
-            b.Tag = paint;
+            _filterRepaint[FilterKey(level)] = paint;
+            b.MouseEnter += (s, e) => { if (_levelFilter != level) { bd.Background = Theme.Alpha(Theme.Text, 12); tb.Foreground = Theme.BrText; } };
+            b.MouseLeave += (s, e) => paint();
+            b.GotKeyboardFocus += (s, e) => paint();
+            b.LostKeyboardFocus += (s, e) => paint();
             b.Click += (s, e) => { _levelFilter = level; RepaintFilters(); RebuildAll(); };
+            Ctl.AutomationSetName(b, label);
             return b;
         }
 
         void RepaintFilters()
         {
-            if (_filterBar == null) return;
-            foreach (var child in _filterBar.Children)
+            foreach (var paint in _filterRepaint.Values) paint();
+        }
+
+        void UpdateFilterCounts()
+        {
+            int all = 0, info = 0, ok = 0, warn = 0, err = 0;
+            lock (Core.Log)
             {
-                var b = child as Button;
-                if (b != null && b.Tag is Action) ((Action)b.Tag)();
+                all = Core.Log.Count;
+                foreach (var e in Core.Log)
+                {
+                    if (e.Level == Sev.Info) info++;
+                    else if (e.Level == Sev.Ok) ok++;
+                    else if (e.Level == Sev.Warn) warn++;
+                    else if (e.Level == Sev.Err) err++;
+                }
+            }
+            SetFilterCount(null, all);
+            SetFilterCount(Sev.Info, info);
+            SetFilterCount(Sev.Ok, ok);
+            SetFilterCount(Sev.Warn, warn);
+            SetFilterCount(Sev.Err, err);
+        }
+
+        void SetFilterCount(Sev? level, int n)
+        {
+            TextBlock tb;
+            if (_filterCountLabels.TryGetValue(FilterKey(level), out tb) && tb != null)
+            {
+                tb.Text = n.ToString();
+                tb.Opacity = n > 0 || _levelFilter == level ? 1.0 : 0.45;
             }
         }
 
@@ -293,7 +742,7 @@ namespace ZapretStudio
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)delegate
                 {
                     if (_paused) return;
-                    if (!Match(e)) return;
+                    if (!Match(e)) { UpdateFilterCounts(); return; }
                     AddLine(MakeRow(e));
                     UpdateCount();
                     if (_autoscroll && _rows.Count > 0) _list.ScrollIntoView(_rows[_rows.Count - 1]);
@@ -346,9 +795,15 @@ namespace ZapretStudio
 
         void UpdateCount()
         {
-            if (_count == null) return;
-            _count.Text = string.Format(Loc.T("log.events"), _rows.Count)
-                + (_paused ? " - " + Loc.T("log.paused") : " - " + Loc.T("log.live"));
+            if (_statusPillHost != null)
+            {
+                string txt = string.Format(Loc.T("log.events"), _rows.Count)
+                    + " · " + (_paused ? Loc.T("log.paused") : Loc.T("log.live"));
+                var pill = Pill.Make(_paused ? Sev.Warn : Sev.Ok, txt);
+                pill.HorizontalAlignment = HorizontalAlignment.Right;
+                _statusPillHost.Child = pill;
+            }
+            UpdateFilterCounts();
         }
 
         // Коллекция строк UI: виртуализация делает рендер дешёвым, лимит держим

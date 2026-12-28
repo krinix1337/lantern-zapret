@@ -18,7 +18,7 @@ namespace ZapretStudio
         TextBlock _favLabel, _allLabel;
         Border _banner;
         HashSet<string> _fav = new HashSet<string>();
-        const double MinCardW = 250, Gap = 12;
+        const double MinCardW = 250, Gap = 8;
 
         public StrategiesPage(MainWindow win)
         {
@@ -33,7 +33,7 @@ namespace ZapretStudio
                 Padding = new Thickness(14, 10, 14, 10),
                 // Правый отступ тут был ни к чему: сетка карточек ниже идёт ровно
                 // до края, и баннер выглядел «уехавшим» на 12px вправо.
-                Margin = new Thickness(0, 0, 0, 14)
+                Margin = new Thickness(0, 0, 0, Theme.Dense(8))
             };
             _banner = banner;
 
@@ -84,7 +84,7 @@ namespace ZapretStudio
             // Избранное — отдельная секция над общим списком. Общий список
             // остаётся один и тот же CellRow: он нужен selftest для замера сетки.
             _favLabel = SectionLabel(Loc.T("strat.favSection"));
-            _favLabel.Margin = new Thickness(2, 0, 0, 8);
+            _favLabel.Margin = new Thickness(2, 0, 0, Theme.Dense(6));
             _favList = new CellRow { MinCell = MinCardW, Gap = Gap };
             _allLabel = SectionLabel(Loc.T("strat.allSection"));
             _list = new CellRow { MinCell = MinCardW, Gap = Gap };
@@ -94,12 +94,31 @@ namespace ZapretStudio
             Body.Children.Add(_list);
         }
 
+        string _lastFilesKey;
+        string _lastFavKey;
+        string _lastCurrentFile;
+        string _lastScoresSig;
+
         public override void OnShow()
         {
-            // Страница проверки могла добавить избранное после того, как этот
-            // экземпляр был построен, поэтому список перечитываем при показе.
+            // Пересобираем только при реальном изменении списка файлов, избранного,
+            // выбранной стратегии или сохранённых результатов проверки — иначе
+            // сохраняем карточки и позицию прокрутки без лишнего мигания.
             LoadFav();
+            var files = Core.GetStrategyFiles();
+            string filesKey = string.Join("|", files.ToArray());
+            string favKey = string.Join("|", _fav.ToArray());
+            string current = _win.CurrentStrategyFile() ?? "";
+            string scoresSig = Core.StrategyScoresSignature();
+
+            bool built = _list.Children.Count > 0 || _favList.Children.Count > 0;
+            if (built && filesKey == _lastFilesKey && favKey == _lastFavKey &&
+                current == _lastCurrentFile && scoresSig == _lastScoresSig)
+                return;
+
+            double prevScroll = ScrollOffset;
             Rebuild();
+            if (built && prevScroll > 0) ScrollOffset = prevScroll;
         }
 
         void LoadFav()
@@ -243,6 +262,10 @@ namespace ZapretStudio
             _list.Children.Clear();
             var files = Core.GetStrategyFiles();
             string current = _win.CurrentStrategyFile();
+            _lastFilesKey = string.Join("|", files.ToArray());
+            _lastFavKey = string.Join("|", _fav.ToArray());
+            _lastCurrentFile = current ?? "";
+            _lastScoresSig = Core.StrategyScoresSignature();
             int favCount = 0, restCount = 0;
 
             foreach (var f in files)
@@ -350,10 +373,24 @@ namespace ZapretStudio
 
             var badgeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             badgeRow.Children.Add(CatBadge(cat));
+            var lastScore = Core.GetStrategyScore(file);
+            if (lastScore != null && lastScore.Total > 0)
+            {
+                string shortDate = lastScore.Date ?? "";
+                if (shortDate.Length == 10 && shortDate[4] == '-' && shortDate[7] == '-')
+                    shortDate = shortDate.Substring(8, 2) + "." + shortDate.Substring(5, 2);
+                Sev sSev = lastScore.Ok == lastScore.Total ? Sev.Ok : (lastScore.Ok > 0 ? Sev.Warn : Sev.Err);
+                string sText = lastScore.Ok + "/" + lastScore.Total + (shortDate.Length > 0 ? " · " + shortDate : "");
+                var sBadge = Pill.Make(sSev, sText);
+                sBadge.Margin = new Thickness(6, 0, 0, 0);
+                sBadge.Padding = Theme.Dense(new Thickness(7, 1, 7, 1));
+                sBadge.VerticalAlignment = VerticalAlignment.Center;
+                badgeRow.Children.Add(sBadge);
+            }
             if (isCurrent)
             {
                 var cur = Pill.Make(Sev.Info, Loc.T("strat.current"));
-                cur.Margin = new Thickness(8, 0, 0, 0);
+                cur.Margin = new Thickness(6, 0, 0, 0);
                 cur.VerticalAlignment = VerticalAlignment.Center;
                 badgeRow.Children.Add(cur);
             }

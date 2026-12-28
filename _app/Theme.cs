@@ -90,6 +90,15 @@ namespace ZapretStudio
         public static readonly SolidColorBrush BrErr        = new SolidColorBrush();
         public static readonly SolidColorBrush BrInfo       = new SolidColorBrush();
         public static readonly SolidColorBrush BrOnAccent   = new SolidColorBrush(Colors.White);
+        // Семантические кисти для мягкой пилюли сайдбара и спокойной вторичной акцент-кнопки.
+        public static readonly SolidColorBrush BrNavPillBg     = new SolidColorBrush();
+        public static readonly SolidColorBrush BrNavPillBorder = new SolidColorBrush();
+        public static readonly SolidColorBrush BrNavActiveFg   = new SolidColorBrush();
+        public static readonly SolidColorBrush BrNavActiveIcon = new SolidColorBrush();
+        public static readonly SolidColorBrush BrCalmBg        = new SolidColorBrush();
+        public static readonly SolidColorBrush BrCalmBorder    = new SolidColorBrush();
+        public static readonly SolidColorBrush BrCalmFg        = new SolidColorBrush();
+        public static readonly SolidColorBrush BrTopGlint      = new SolidColorBrush();
 
         public static event Action ThemeChanged;
 
@@ -97,43 +106,43 @@ namespace ZapretStudio
 
         static void SetDarkPalette()
         {
-            BgDeep     = Rgb(0x14, 0x15, 0x18);
-            BgBase     = Rgb(0x18, 0x1A, 0x1F);
-            Surface    = Rgb(0x1F, 0x22, 0x28);
-            SurfaceAlt = Rgb(0x25, 0x29, 0x30);
-            SurfaceHi  = Rgb(0x2D, 0x31, 0x3A);
-            Stroke     = Rgb(0x33, 0x38, 0x42);
-            StrokeSoft = Rgb(0x2A, 0x2E, 0x36);
-            Text       = Rgb(0xEC, 0xEE, 0xF2);
-            TextMuted  = Rgb(0x9A, 0xA0, 0xAB);
-            TextFaint  = Rgb(0x6C, 0x72, 0x7D);
-            AccentMain = Rgb(0x6C, 0x78, 0xF0);
-            AccentHi   = Rgb(0x84, 0x8F, 0xFF);
-            AccentDim  = Rgb(0x3A, 0x40, 0x7A);
-            Ok  = Rgb(0x4F, 0xB0, 0x6A); OkDim  = Rgb(0x24, 0x3A, 0x2C);
-            Warn = Rgb(0xE0, 0xA8, 0x45); WarnDim = Rgb(0x3C, 0x30, 0x18);
-            Err = Rgb(0xDB, 0x5E, 0x5E); ErrDim = Rgb(0x3C, 0x22, 0x22);
-            Info = Rgb(0x4A, 0x9E, 0xFF); InfoDim = Rgb(0x18, 0x2E, 0x48);
+            BgDeep     = Rgb(0x12, 0x14, 0x19);
+            BgBase     = Rgb(0x16, 0x18, 0x1E);
+            Surface    = Rgb(0x1E, 0x21, 0x28);
+            SurfaceAlt = Rgb(0x25, 0x29, 0x31);
+            SurfaceHi  = Rgb(0x2C, 0x31, 0x3B);
+            Stroke     = Rgb(0x2F, 0x34, 0x40);
+            StrokeSoft = Rgb(0x26, 0x2A, 0x33);
+            Text       = Rgb(0xEE, 0xF0, 0xF5);
+            TextMuted  = Rgb(0x9D, 0xA4, 0xB2);
+            TextFaint  = Rgb(0x72, 0x79, 0x87);
+            AccentMain = Rgb(0x68, 0x78, 0xF2);
+            AccentHi   = Rgb(0x82, 0x90, 0xFF);
+            AccentDim  = Rgb(0x36, 0x3E, 0x7A);
+            Ok  = Rgb(0x4F, 0xB8, 0x6E); OkDim  = Rgb(0x1E, 0x36, 0x26);
+            Warn = Rgb(0xE2, 0xAA, 0x48); WarnDim = Rgb(0x38, 0x2C, 0x16);
+            Err = Rgb(0xE0, 0x62, 0x66); ErrDim = Rgb(0x38, 0x20, 0x22);
+            Info = Rgb(0x52, 0xA2, 0xFF); InfoDim = Rgb(0x18, 0x2C, 0x46);
         }
 
         static void SetLightPalette()
         {
-            BgDeep     = Rgb(0xEC, 0xEE, 0xF3);
-            BgBase     = Rgb(0xF5, 0xF6, 0xFA);
+            BgDeep     = Rgb(0xE8, 0xEC, 0xF3);
+            BgBase     = Rgb(0xF2, 0xF4, 0xF9);
             Surface    = Rgb(0xFF, 0xFF, 0xFF);
-            SurfaceAlt = Rgb(0xEF, 0xF1, 0xF6);
-            SurfaceHi  = Rgb(0xE3, 0xE7, 0xEF);
-            Stroke     = Rgb(0xD3, 0xD8, 0xE2);
-            StrokeSoft = Rgb(0xE2, 0xE6, 0xEC);
-            Text       = Rgb(0x1B, 0x1F, 0x27);
-            TextMuted  = Rgb(0x59, 0x60, 0x6D);
-            TextFaint  = Rgb(0x8A, 0x92, 0x9F);
-            AccentMain = Rgb(0x53, 0x5F, 0xE0);
-            AccentHi   = Rgb(0x43, 0x4F, 0xD6);
-            AccentDim  = Rgb(0xC7, 0xCC, 0xF6);
-            Ok  = Rgb(0x2F, 0x8F, 0x4E); OkDim  = Rgb(0xDD, 0xF0, 0xE2);
-            Warn = Rgb(0xB0, 0x7C, 0x12); WarnDim = Rgb(0xF7, 0xEC, 0xD2);
-            Err = Rgb(0xC6, 0x45, 0x45); ErrDim = Rgb(0xF7, 0xDE, 0xDE);
+            SurfaceAlt = Rgb(0xEC, 0xEF, 0xF6);
+            SurfaceHi  = Rgb(0xE1, 0xE6, 0xF0);
+            Stroke     = Rgb(0xD5, 0xDB, 0xE6);
+            StrokeSoft = Rgb(0xE4, 0xE8, 0xF0);
+            Text       = Rgb(0x16, 0x1B, 0x26);
+            TextMuted  = Rgb(0x52, 0x5B, 0x6B);
+            TextFaint  = Rgb(0x7C, 0x86, 0x96);
+            AccentMain = Rgb(0x44, 0x55, 0xE2);
+            AccentHi   = Rgb(0x34, 0x44, 0xCF);
+            AccentDim  = Rgb(0xC9, 0xCF, 0xF8);
+            Ok  = Rgb(0x27, 0x8A, 0x48); OkDim  = Rgb(0xDC, 0xF1, 0xE3);
+            Warn = Rgb(0xA8, 0x74, 0x10); WarnDim = Rgb(0xF7, 0xEC, 0xD2);
+            Err = Rgb(0xC4, 0x40, 0x44); ErrDim = Rgb(0xF8, 0xDE, 0xDF);
             Info = Rgb(0x25, 0x63, 0xEB); InfoDim = Rgb(0xDB, 0xEA, 0xFE);
         }
 
@@ -169,16 +178,16 @@ namespace ZapretStudio
         // Тёплая вечерняя тема: глубокий сумеречный фон и закатный кораллово-персиковый неон.
         static void SetSunsetPalette()
         {
-            BgDeep     = Rgb(0x15, 0x12, 0x1B);
-            BgBase     = Rgb(0x1B, 0x16, 0x22);
-            Surface    = Rgb(0x24, 0x1E, 0x2D);
-            SurfaceAlt = Rgb(0x2C, 0x25, 0x37);
-            SurfaceHi  = Rgb(0x38, 0x2F, 0x45);
-            Stroke     = Rgb(0x4A, 0x3C, 0x5B);
-            StrokeSoft = Rgb(0x33, 0x2A, 0x3E);
+            BgDeep     = Rgb(0x13, 0x10, 0x1A);
+            BgBase     = Rgb(0x19, 0x14, 0x21);
+            Surface    = Rgb(0x22, 0x1C, 0x2B);
+            SurfaceAlt = Rgb(0x2A, 0x23, 0x35);
+            SurfaceHi  = Rgb(0x36, 0x2D, 0x44);
+            Stroke     = Rgb(0x41, 0x35, 0x52);
+            StrokeSoft = Rgb(0x2F, 0x26, 0x3C);
             Text       = Rgb(0xFF, 0xF3, 0xEB);
-            TextMuted  = Rgb(0xBF, 0xAA, 0xBF);
-            TextFaint  = Rgb(0x86, 0x73, 0x89);
+            TextMuted  = Rgb(0xC2, 0xAE, 0xC4);
+            TextFaint  = Rgb(0x8E, 0x7A, 0x92);
             AccentMain = Rgb(0xFF, 0x6B, 0x6B);
             AccentHi   = Rgb(0xFF, 0x8E, 0x72);
             AccentDim  = Rgb(0x61, 0x26, 0x2B);
@@ -302,8 +311,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x45, 0x47, 0x5A);
                 StrokeSoft = Rgb(0x31, 0x32, 0x44);
                 Text       = Rgb(0xCD, 0xD6, 0xF4);
-                TextMuted  = Rgb(0xA6, 0xAD, 0xC8);
-                TextFaint  = Rgb(0x6C, 0x70, 0x86);
+                TextMuted  = Rgb(0xB0, 0xB7, 0xD0);
+                TextFaint  = Rgb(0x88, 0x8F, 0xAA);
                 AccentMain = Rgb(0xCB, 0xA6, 0xF7);
                 AccentHi   = Rgb(0xF5, 0xC2, 0xE7);
                 AccentDim  = Rgb(0x3E, 0x2D, 0x52);
@@ -321,8 +330,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x41, 0x48, 0x68);
                 StrokeSoft = Rgb(0x2F, 0x35, 0x4F);
                 Text       = Rgb(0xC0, 0xCA, 0xF5);
-                TextMuted  = Rgb(0x9A, 0xA5, 0xCE);
-                TextFaint  = Rgb(0x56, 0x5F, 0x89);
+                TextMuted  = Rgb(0xA4, 0xAF, 0xD6);
+                TextFaint  = Rgb(0x7F, 0x89, 0xB0);
                 AccentMain = Rgb(0x7A, 0xA2, 0xF7);
                 AccentHi   = Rgb(0x7D, 0xCF, 0xFF);
                 AccentDim  = Rgb(0x25, 0x34, 0x59);
@@ -341,7 +350,7 @@ namespace ZapretStudio
                 StrokeSoft = Rgb(0x3B, 0x42, 0x52);
                 Text       = Rgb(0xEC, 0xEF, 0xF4);
                 TextMuted  = Rgb(0xD8, 0xDE, 0xE9);
-                TextFaint  = Rgb(0x7B, 0x88, 0xA1);
+                TextFaint  = Rgb(0x94, 0xA0, 0xB6);
                 AccentMain = Rgb(0x88, 0xC0, 0xD0);
                 AccentHi   = Rgb(0x8F, 0xBC, 0xBB);
                 AccentDim  = Rgb(0x27, 0x42, 0x4C);
@@ -359,8 +368,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x40, 0x3D, 0x52);
                 StrokeSoft = Rgb(0x26, 0x23, 0x3A);
                 Text       = Rgb(0xE0, 0xDE, 0xF4);
-                TextMuted  = Rgb(0x90, 0x8C, 0xAA);
-                TextFaint  = Rgb(0x6E, 0x6A, 0x86);
+                TextMuted  = Rgb(0xA3, 0x9F, 0xBC);
+                TextFaint  = Rgb(0x8A, 0x86, 0xA6);
                 AccentMain = Rgb(0xEB, 0xBC, 0xBA);
                 AccentHi   = Rgb(0xF6, 0xC1, 0x77);
                 AccentDim  = Rgb(0x45, 0x2E, 0x36);
@@ -378,8 +387,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x47, 0x52, 0x58);
                 StrokeSoft = Rgb(0x32, 0x3C, 0x41);
                 Text       = Rgb(0xD3, 0xC6, 0xAA);
-                TextMuted  = Rgb(0x9D, 0xA9, 0xA0);
-                TextFaint  = Rgb(0x70, 0x7C, 0x74);
+                TextMuted  = Rgb(0xA8, 0xB3, 0xAA);
+                TextFaint  = Rgb(0x88, 0x96, 0x8D);
                 AccentMain = Rgb(0xA7, 0xC0, 0x80);
                 AccentHi   = Rgb(0x83, 0xC0, 0x92);
                 AccentDim  = Rgb(0x2C, 0x3E, 0x26);
@@ -397,8 +406,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x32, 0x32, 0x32);
                 StrokeSoft = Rgb(0x24, 0x24, 0x24);
                 Text       = Rgb(0xF0, 0xF0, 0xF2);
-                TextMuted  = Rgb(0x9A, 0x9A, 0xA0);
-                TextFaint  = Rgb(0x60, 0x60, 0x68);
+                TextMuted  = Rgb(0xAA, 0xAA, 0xB2);
+                TextFaint  = Rgb(0x84, 0x84, 0x8E);
                 AccentMain = Rgb(0x58, 0x65, 0xF2);
                 AccentHi   = Rgb(0x79, 0x83, 0xF5);
                 AccentDim  = Rgb(0x26, 0x2B, 0x57);
@@ -416,8 +425,8 @@ namespace ZapretStudio
                 Stroke     = Rgb(0x32, 0x32, 0x32);
                 StrokeSoft = Rgb(0x24, 0x24, 0x24);
                 Text       = Rgb(0xF0, 0xF0, 0xF2);
-                TextMuted  = Rgb(0x9A, 0x9A, 0xA0);
-                TextFaint  = Rgb(0x60, 0x60, 0x68);
+                TextMuted  = Rgb(0xAA, 0xAA, 0xB2);
+                TextFaint  = Rgb(0x84, 0x84, 0x8E);
                 AccentMain = Rgb(0x9F, 0x7B, 0xC1);
                 AccentHi   = Rgb(0xB8, 0x96, 0xE4);
                 AccentDim  = Rgb(0x3D, 0x2B, 0x52);
@@ -462,6 +471,47 @@ namespace ZapretStudio
             BrAccent.Color = AccentMain; BrAccentHi.Color = AccentHi;
             BrOk.Color = Ok; BrWarn.Color = Warn; BrErr.Color = Err; BrInfo.Color = Info;
             BrOnAccent.Color = (mode == ThemeMode.System24) ? BgDeep : Colors.White;
+
+            bool isLight = (mode == ThemeMode.Light);
+            bool isS24 = (mode == ThemeMode.System24);
+            bool isAmoled = (mode == ThemeMode.Amoled);
+
+            if (isS24)
+            {
+                BrNavPillBg.Color     = AccentMain;
+                BrNavPillBorder.Color = AccentMain;
+                BrNavActiveFg.Color   = BgDeep;
+                BrNavActiveIcon.Color = BgDeep;
+                BrCalmBg.Color        = Color.FromArgb(32, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrCalmBorder.Color    = AccentMain;
+                BrCalmFg.Color        = AccentHi;
+                BrTopGlint.Color      = Colors.Transparent;
+            }
+            else if (isLight)
+            {
+                BrNavPillBg.Color     = Color.FromArgb(34, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrNavPillBorder.Color = Color.FromArgb(78, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrNavActiveFg.Color   = Blend(AccentMain, Text, 0.32);
+                BrNavActiveIcon.Color = AccentMain;
+                BrCalmBg.Color        = Color.FromArgb(26, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrCalmBorder.Color    = Color.FromArgb(72, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrCalmFg.Color        = Blend(AccentMain, Text, 0.25);
+                BrTopGlint.Color      = Color.FromArgb(190, 0xFF, 0xFF, 0xFF);
+            }
+            else
+            {
+                byte pillA = isAmoled ? (byte)32 : (byte)42;
+                byte brdA  = isAmoled ? (byte)76 : (byte)92;
+                BrNavPillBg.Color     = Color.FromArgb(pillA, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrNavPillBorder.Color = Color.FromArgb(brdA, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrNavActiveFg.Color   = Text;
+                BrNavActiveIcon.Color = AccentHi;
+                BrCalmBg.Color        = Color.FromArgb(isAmoled ? (byte)30 : (byte)38, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrCalmBorder.Color    = Color.FromArgb(isAmoled ? (byte)74 : (byte)86, AccentMain.R, AccentMain.G, AccentMain.B);
+                BrCalmFg.Color        = Blend(AccentHi, Text, 0.32);
+                BrTopGlint.Color      = Color.FromArgb(isAmoled ? (byte)22 : (byte)32, 0xFF, 0xFF, 0xFF);
+            }
+
             InstallScrollBarStyle();
             if (ThemeChanged != null) ThemeChanged();
         }
@@ -997,12 +1047,15 @@ namespace ZapretStudio
                     };
                 }
                 Color outer = getOuterColor != null ? getOuterColor() : Theme.Stroke;
+                byte sA1 = Theme.Mode == ThemeMode.Amoled ? (byte)135 : (byte)195;
+                byte sA2 = Theme.Mode == ThemeMode.Amoled ? (byte)64 : (byte)95;
+                double bgMix = Theme.Mode == ThemeMode.Amoled ? 0.10 : 0.13;
                 spotBrush.GradientStops.Clear();
-                spotBrush.GradientStops.Add(new GradientStop(Color.FromArgb(235, Theme.AccentHi.R, Theme.AccentHi.G, Theme.AccentHi.B), 0.0));
-                spotBrush.GradientStops.Add(new GradientStop(Color.FromArgb(120, Theme.AccentMain.R, Theme.AccentMain.G, Theme.AccentMain.B), 0.55));
+                spotBrush.GradientStops.Add(new GradientStop(Color.FromArgb(sA1, Theme.AccentHi.R, Theme.AccentHi.G, Theme.AccentHi.B), 0.0));
+                spotBrush.GradientStops.Add(new GradientStop(Color.FromArgb(sA2, Theme.AccentMain.R, Theme.AccentMain.G, Theme.AccentMain.B), 0.55));
                 spotBrush.GradientStops.Add(new GradientStop(outer, 1.0));
 
-                Color bgCenter = Theme.Blend(Theme.SurfaceHi, Theme.AccentHi, 0.16);
+                Color bgCenter = Theme.Blend(Theme.SurfaceHi, Theme.AccentHi, bgMix);
                 Color bgEdge = Theme.SurfaceHi;
                 bgSpotBrush.GradientStops.Clear();
                 bgSpotBrush.GradientStops.Add(new GradientStop(bgCenter, 0.0));
@@ -1263,7 +1316,9 @@ namespace ZapretStudio
                 SetFocusRing(curBd, false);
                 if (curBd != null)
                 {
-                    curBd.BorderBrush = (curKind == 0) ? Theme.BrAccent : Theme.BrStroke;
+                    if (curKind == 0) curBd.BorderBrush = Theme.BrAccent;
+                    else if (curKind == 4) curBd.BorderBrush = Theme.BrCalmBorder;
+                    else curBd.BorderBrush = Theme.BrStroke;
                     if (b.IsMouseOver) SetGlow(curBd, true, false);
                 }
             };
@@ -1299,13 +1354,30 @@ namespace ZapretStudio
                 return;
             }
             var old = bd.Effect as DropShadowEffect;
-            if (old != null && Math.Abs(old.Opacity - (focused ? 0.85 : 0.5)) < 0.01) return;
+            double op;
+            double blur;
+            if (Theme.Mode == ThemeMode.Amoled)
+            {
+                op = focused ? 0.28 : 0.12;
+                blur = focused ? 6 : 5;
+            }
+            else if (Theme.Mode == ThemeMode.System24)
+            {
+                op = focused ? 0.30 : 0.16;
+                blur = focused ? 6 : 5;
+            }
+            else
+            {
+                op = focused ? 0.38 : 0.20;
+                blur = focused ? 7 : 6;
+            }
+            if (old != null && Math.Abs(old.Opacity - op) < 0.01 && Math.Abs(old.BlurRadius - blur) < 0.1) return;
             bd.Effect = new DropShadowEffect
             {
                 Color = Theme.AccentHi,
-                BlurRadius = focused ? 10 : 9,
+                BlurRadius = blur,
                 ShadowDepth = 0,
-                Opacity = focused ? 0.85 : 0.5
+                Opacity = op
             };
         }
 
@@ -1621,6 +1693,7 @@ namespace ZapretStudio
                     case 0: bg = Theme.BrAccent; fg = Theme.BrOnAccent; brd = Theme.BrAccent; break;
                     case 2: bg = Theme.Alpha(Theme.Err, 30); fg = Theme.BrErr; brd = Theme.Alpha(Theme.Err, 110); break;
                     case 3: bg = Theme.BrSurfaceAlt; fg = Theme.BrText; brd = Theme.BrStroke; break;
+                    case 4: bg = Theme.BrCalmBg; fg = Theme.BrCalmFg; brd = Theme.BrCalmBorder; break;
                     default: bg = Theme.Alpha(Theme.Text, 8); fg = Theme.BrText; brd = Theme.BrStroke; break;
                 }
 
@@ -1639,6 +1712,9 @@ namespace ZapretStudio
 
         static Brush Hover(Brush baseBg, int kind)
         {
+            if (kind == 0) return Theme.BrAccentHi;
+            if (kind == 2) return Theme.Alpha(Theme.Err, 52);
+            if (kind == 4) return Theme.Alpha(Theme.AccentMain, Theme.Mode == ThemeMode.Light ? (byte)46 : (byte)62);
             return Theme.Alpha(Theme.Text, 20);
         }
 

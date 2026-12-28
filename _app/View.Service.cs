@@ -70,7 +70,7 @@ namespace ZapretStudio
             Grid.SetColumn(_statePill, 1); g1.Children.Add(_statePill);
             sp.Children.Add(UI.Card(g1, new Thickness(16, 14, 16, 14)));
 
-            sp.Children.Add(new Border { Height = 12 });
+            sp.Children.Add(new Border { Height = Theme.Dense(6) });
 
             var g2 = new Grid();
             g2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -98,7 +98,7 @@ namespace ZapretStudio
             if (_stratPick.Items.Count > 0) _stratPick.SelectedIndex = 0;
             Body.Children.Add(Row(Loc.T("service.which"), Loc.T("service.which.desc"), _stratPick));
 
-            Body.Children.Add(new Border { Height = 12 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
 
             var install = Ctl.Button(Loc.T("service.install"), Icons.Server, 0);
             install.Click += (s, e) => DoInstall();
@@ -151,11 +151,11 @@ namespace ZapretStudio
             _appTrayToggle.Checked += (s, e) => System.Threading.ThreadPool.QueueUserWorkItem(delegate { Core.SetAppAutostartInTray(true); });
             _appTrayToggle.Unchecked += (s, e) => System.Threading.ThreadPool.QueueUserWorkItem(delegate { Core.SetAppAutostartInTray(false); });
             _appTrayRow = Row(Loc.T("service.appAutoTray"), Loc.T("service.appAutoTray.desc"), _appTrayToggle);
-            _appTrayRow.Margin = new Thickness(0, 10, 0, 0);
+            _appTrayRow.Margin = new Thickness(0, Theme.Dense(6), 0, 0);
             _appTrayRow.Visibility = Visibility.Collapsed;
             Body.Children.Add(_appTrayRow);
 
-            Body.Children.Add(new Border { Height = 10 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
 
             _tgAutoToggle = new Toggle(Loc.T("service.tgAuto"));
             bool tgInstalled = Core.TgProxyInstalled();
@@ -197,7 +197,7 @@ namespace ZapretStudio
             _bypassAppRow = UI.Card(g, new Thickness(16, 14, 16, 14));
             Body.Children.Add(_bypassAppRow);
 
-            Body.Children.Add(new Border { Height = 10 });
+            Body.Children.Add(new Border { Height = Theme.Dense(6) });
 
             _tgAppToggle = new Toggle(Loc.T("service.tgAutoApp"));
             bool tgInstalled = Core.TgProxyInstalled();
@@ -278,7 +278,7 @@ namespace ZapretStudio
         void BuildAdminNote()
         {
             var card = NoteCard(Icons.Shield, Theme.BrAccent, Loc.T("service.note"), Sev.Info);
-            card.Margin = new Thickness(0, 18, 0, 0);
+            card.Margin = new Thickness(0, Theme.Dense(12), 0, 0);
             Body.Children.Add(card);
         }
 
@@ -354,7 +354,7 @@ namespace ZapretStudio
             _foreignCard = UI.Card(content, new Thickness(16, 14, 16, 14));
             _foreignCard.BorderBrush = Theme.BrWarn;
             _foreignCard.Background = Theme.Alpha(Theme.Warn, 16);
-            _foreignCard.Margin = new Thickness(0, 0, 0, 16);
+            _foreignCard.Margin = new Thickness(0, 0, 0, Theme.Dense(8));
             _foreignCard.Visibility = Visibility.Collapsed;
 
             Body.Children.Add(_foreignCard);

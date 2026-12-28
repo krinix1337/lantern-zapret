@@ -8,5 +8,4 @@
 -reference:"System.IO.Compression.FileSystem.dll"
 -reference:"Microsoft.VisualBasic.dll"
 -reference:"System.ServiceProcess.dll"
--reference:"System.Management.dll"
 -win32icon:"app.ico"
