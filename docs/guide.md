@@ -372,7 +372,7 @@ Lantern v10.5 предоставляет полноценную поддержк
 <summary><b>5. Антивирус блокирует Lantern.exe, драйвер WinDivert64.sys или папку приложения</b></summary>
 
 - **Причина**: Эвристические/ML-срабатывания (False Positive) на неподписанный `Lantern.exe` с правами администратора (например, Defender `Trojan:Win32/Yomal!rfn`) и драйвер `WinDivert64.sys`, который перехватывает сетевые пакеты для обхода DPI.
-- **VirusTotal (v10.4.2)**: [Lantern-Setup.exe (12/70)](https://www.virustotal.com/gui/file/3d65d2ffd67bc9d51d06b0154fd4a7a62f64427aca356bc3f7d759e177329e5c) · [Lantern.exe (18/69)](https://www.virustotal.com/gui/file/2c9aefd3338593ca09102097e02051e806e7008ca618e0421f27795cdfd5ae83).
+- **VirusTotal (v10.5)**: [Lantern-Setup.exe (4/67)](https://www.virustotal.com/gui/file/c64a23ce0198bd49b4fb6a86bec7996b2f4386a7700abd999540332afe06babd) · [Lantern.exe (3/70)](https://www.virustotal.com/gui/file/93226c42c96561e13fc70a7d3288710f11e59550234b2d403389414e01fe9e53).
 - **Решение**: Lantern не читает и не меняет список исключений сам. Если `Lantern.exe` или драйвер заблокированы, добавьте папку вручную:
   1. Если файл уже попал в карантин: откройте **Безопасность Windows → Защита от вирусов и угроз → Журнал защиты**, найдите запись и выберите **«Восстановить»**.
   2. В Lantern перейдите в **Настройки → Антивирус и Защитник Windows** и нажмите **«Открыть исключения»** — путь к папке программы (обычно `C:\Program Files\Lantern`) скопируется в буфер обмена, а система откроет **«Параметры защиты от вирусов и угроз»**.
